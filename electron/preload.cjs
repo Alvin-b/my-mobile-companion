@@ -15,7 +15,6 @@ contextBridge.exposeInMainWorld("dexAdmin", Object.freeze({
   saveSession: (session) => ipcRenderer.invoke("dex:session:save", session),
   clearSession: () => ipcRenderer.invoke("dex:session:clear"),
   reloadHosted: () => ipcRenderer.invoke("dex:app:reload"),
-  checkForUpdates: () => ipcRenderer.invoke("dex:app:check-updates"),
   exitApp: () => ipcRenderer.invoke("dex:app:exit"),
   openExternal: (url) => ipcRenderer.invoke("dex:external:open", String(url || "")),
   savePdf: (options) => ipcRenderer.invoke("dex:report:pdf", options || {}),
@@ -104,7 +103,7 @@ window.addEventListener("DOMContentLoaded", () => {
   document.head.appendChild(style);
   const bar = document.createElement("div");
   bar.id = "dex-desktop-bar";
-  bar.innerHTML = `<button id="dex-brand-menu" aria-expanded="false" aria-haspopup="true">DEXCARGO ▾</button><div id="dex-menu-panel" role="menu"><button role="menuitem" data-action="updates">Check for updates…</button><button class="exit" role="menuitem" data-action="exit">Exit</button></div>`;
+  bar.innerHTML = `<button id="dex-brand-menu" aria-expanded="false" aria-haspopup="true">DEXCARGO ▾</button><div id="dex-menu-panel" role="menu"><button role="menuitem" data-action="refresh">Refresh hosted app</button><button class="exit" role="menuitem" data-action="exit">Exit</button></div>`;
   document.body.appendChild(bar);
   const opener = bar.querySelector("#dex-brand-menu");
   const panel = bar.querySelector("#dex-menu-panel");
@@ -116,7 +115,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const action = event.target.closest("[data-action]")?.dataset.action;
     panel.classList.remove("open");
     opener.setAttribute("aria-expanded", "false");
-    if (action === "updates") void window.dexAdmin.checkForUpdates();
+    if (action === "refresh") void window.dexAdmin.reloadHosted();
     if (action === "exit") void window.dexAdmin.exitApp();
   });
   document.addEventListener("click", (event) => {

@@ -2419,7 +2419,7 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
     const toggleNav = () => { store(root.classList.toggle('nav-hidden')); arrow(); };
     root.classList.toggle('nav-hidden', !!store());
     const setPay = open => { payOpen = open; document.querySelector('.pay-modal')?.classList.toggle('open', open); if (open) document.querySelector('#evidence-type')?.focus(); };
-    const pages = { pay: 0, fix: 0, manifest: 0 };
+    const pages = { pay: 0, fix: 0, manifest: 0, remind: 0 };
     let fixQuery = '', fixView = 'all';
     // Show only as many records as fit the window, with Previous/Next for the rest.
     function paginate(key, items, host, match, rowHeight) {
@@ -2550,46 +2550,160 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
         view.querySelectorAll('[data-to]').forEach(b => { b.onclick = () => { if (b.hasAttribute('data-pay')) payOpen = true; state.page = b.dataset.to; render(); }; });
         content.replaceChildren(view);
     }
-    // Staff permissions. Only denials are stored, so this can narrow a role but never widen it.
-    const actions = [['link', 'Link packages and payments'], ['add_payment', 'Upload payment evidence'], ['delete_payment', 'Delete payment evidence'], ['release', 'Release packages'], ['location', 'Edit package location'], ['reminder', 'Send client reminders']];
-    let mine = { pages: [], actions: [] }, loadedFor = null;
-    const clean = p => ({ pages: Array.isArray(p?.pages) ? p.pages : [], actions: Array.isArray(p?.actions) ? p.actions : [] });
+    // Explicit access (ported from DEXConsoledemo): an admin assigns exactly
+    // which screens and functions each person gets. Stored in staff_permissions
+    // as { screens, actions, pages }: screens/actions are the ALLOW list and
+    // pages keeps the legacy denial list for older builds. No row (mine = null)
+    // means the role's defaults. Legacy denial-only rows are converted on read.
+    const screens = [['overview', 'Overview', '◫'], ['packages', 'Packages', '▣'], ['manifests', 'Import manifest', '⇧'], ['overstayed', 'Overstayed', '◔'], ['reminders', 'Client reminders', '◌'], ['payments', 'Payments', '◉'], ['payment_control', 'Payment corrections', '◉'], ['release_queue', 'Release queue', '✓'], ['team_performance', 'Team performance', '◆'], ['my_commissions', 'My commissions', '◈'], ['announcements', 'Announcements', '○'], ['finance_invoices', 'Invoices & billing', '▣'], ['finance_receivables', 'Receivables', '◈'], ['finance_expenses', 'Expenses', '◌'], ['finance_payables', 'Payables', '◌'], ['finance_profitability', 'Package profitability', '◫'], ['finance_tax', 'KRA & tax', '✓'], ['finance_reports', 'Finance reports', '◷'], ['staff', 'Staff & access', '♙'], ['commissions', 'Commissions', '◈'], ['audit', 'Audit log', '◷']];
+    const actions = [['link_payment', 'Link payments to packages'], ['link_staff', 'Link staff to packages'], ['add_payment', 'Upload payment evidence'], ['delete_payment', 'Delete payment evidence'], ['correct_payment', 'Correct or unlink payments'], ['release', 'Release packages'], ['location', 'Edit package location'], ['reminder', 'Send client reminders'], ['import', 'Register imported packages'], ['announce', 'Send announcements']];
+    const roleActions = { sales_rep: ['link_staff', 'reminder', 'announce'], sales_manager: ['link_staff', 'location', 'reminder', 'announce'], logistics_manager: ['link_payment', 'add_payment', 'delete_payment', 'release', 'location', 'reminder', 'announce'] };
+    let mine = null, loadedFor = null; // null = nothing assigned yet, keep the role's defaults
+    const cleanAllow = p => Array.isArray(p?.screens) ? { screens: p.screens, actions: Array.isArray(p.actions) ? p.actions : [] } : null;
+    const roleNav = navItems, roleView = roleContent, roleTitle = pageTitle;
+    const unify = id => /^(my|sales|warehouse)_packages$/.test(id) ? 'packages' : id;
+    function defaultScreens(role) {
+        const ids = roleNav(role).map(i => unify(i[0]));
+        if (!ids.includes('overstayed')) { const at = ids.indexOf('packages'); ids.splice(at >= 0 ? at + 1 : ids.length, 0, 'overstayed'); }
+        return [...new Set(ids)];
+    }
+    const assigned = (role, ids) => {
+        const byId = new Map(screens.map(s => [s[0], s]));
+        const ordered = roleNav(role).map(i => unify(i[0])).filter((v, idx, arr) => ids.includes(v) && arr.indexOf(v) === idx);
+        if (ids.includes('overstayed') && !ordered.includes('overstayed')) { const at = ordered.indexOf('packages'); ordered.splice(at >= 0 ? at + 1 : ordered.length, 0, 'overstayed'); }
+        return ordered.map(id => byId.get(id)).filter(Boolean).map(x => x.slice());
+    };
+    navItems = function (role) {
+        if (role === 'admin') {
+            const items = roleNav(role).map(([id, label, icon]) => [id, id === 'shipments' ? 'Packages' : label, icon]);
+            if (!items.some(i => i[0] === 'overstayed')) items.splice(items.findIndex(i => i[0] === 'shipments') + 1, 0, ['overstayed', 'Overstayed', '◔']);
+            return items;
+        }
+        const list = assigned(role, mine ? mine.screens : defaultScreens(role));
+        return list.length ? list : roleNav(role).map(([id, label, icon]) => [id, label, icon]);
+    };
+    pageTitle = function () { const found = screens.find(x => x[0] === state.page); return found && state.page !== 'overview' ? found[1] : roleTitle(); };
+    roleContent = function () {
+        if (state.role !== 'admin' && mine && !navItems(state.role).some(i => i[0] === state.page)) state.page = navItems(state.role)[0]?.[0] || 'overview';
+        const rows = state.data.packages || [];
+        if (state.page === 'overstayed') return followUp('overstayed');
+        if (state.page === 'reminders' && state.role !== 'sales_rep') return followUp('reminders');
+        if (state.role === 'admin' || state.page === 'overview') return roleView();
+        if (state.page === 'packages' || state.page === 'release_queue') {
+            const list = state.page === 'packages' ? (state.role === 'sales_rep' ? myPackages() : rows) : rows.filter(x => packagePaymentStatus(x) === 'paid' && !packageIsReleased(x));
+            const role = state.role;
+            if (mine) state.role = 'admin'; // draw every button, then hide what was not assigned
+            try { return departmentPackages(state.page === 'packages' ? 'Packages' : 'Ready to release', list); }
+            finally { state.role = role; }
+        }
+        const view = { manifests: () => manifestView(), payments: () => payments(), payment_control: () => paymentControlView(), team_performance: () => performanceView(), my_commissions: () => commissions(), announcements: () => broadcasts() }[state.page];
+        return view ? view() : roleView();
+    };
+
+    // Overstayed packages and client reminders share one layout.
+    const gone = x => packageIsReleased(x) || /^(collected|released)$/i.test(x.status || '');
+    const daysHere = x => { const t = new Date(x.cleared_at || x.arrived_at || x.registered_at || x.imported_at || x.created_at).getTime(); return t ? Math.floor((Date.now() - t) / 864e5) : 0; };
+    const saved = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
+    const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+    let limit = saved('dexStayDays', 14), filter = 'all', find = '';
+    function followUp(kind) {
+        const over = kind === 'overstayed', sent = saved('dexReminded', {});
+        const waiting = (state.data.packages || []).filter(x => !gone(x));
+        const rows = waiting.filter(x => over ? daysHere(x) >= limit : filter === 'all' || (packagePaymentStatus(x) === 'paid') === (filter === 'paid')).sort((a, b) => daysHere(b) - daysHere(a));
+        const tabs = (over ? [[7, '7+ days'], [14, '14+ days'], [30, '30+ days']] : [['all', 'All waiting'], ['paid', 'Paid'], ['unpaid', 'Not fully paid']])
+            .map(([v, label]) => `<button type="button" data-follow-tab="${v}" class="${(over ? limit : filter) === v ? 'active' : ''}">${label}</button>`).join('');
+        const list = rows.map(x => {
+            const name = String(x.consignee || x.consignee_name || 'Customer'), pay = packagePaymentStatus(x), days = daysHere(x), last = sent[x.id];
+            return `<li><em>${esc(name.slice(0, 1).toUpperCase())}</em><div><b>${esc(name)}</b><small>${esc(x.phone || x.consignee_phone || 'No phone')}</small></div><div><b>${esc(x.tracking_number || x.id)}</b><small>${esc(x.warehouse_location || x.location || 'No location')}</small></div><div><b class="${days >= limit ? 'late' : ''}">${days} day${days === 1 ? '' : 's'}</b><small>${last ? 'Reminded ' + esc(new Date(last).toLocaleDateString('en-KE')) : 'Not reminded here'}</small></div><span class="badge ${esc(pay.replace(/_/g, '-'))}">${esc(pay.replace(/_/g, ' '))}</span><button type="button" class="primary" data-remind="${esc(x.id)}">Remind</button></li>`;
+        }).join('');
+        return `<div class="follow" data-kind="${kind}"><div class="follow-bar"><div class="follow-tabs">${tabs}</div><span>${rows.length} package${rows.length === 1 ? '' : 's'}</span><input type="search" class="follow-search" placeholder="Search name, phone or tracking" value="${esc(find)}"></div><section class="panel"><ul class="follow-list">${list || '<li class="none">Nothing to follow up here.</li>'}</ul></section></div>`;
+    }
+    function remind(pkg, over) {
+        const name = pkg.consignee || pkg.consignee_name || 'Customer', ref = pkg.tracking_number || pkg.id, days = daysHere(pkg);
+        const unpaid = packagePaymentStatus(pkg) !== 'paid';
+        const texts = {
+            en: `Hello ${name}, your package ${ref} ${over ? `has been waiting at our warehouse for ${days} days` : 'is waiting at our warehouse'}. Please ${unpaid ? 'complete payment and ' : ''}arrange to collect it.\nPickup: Kivi Milimani Hotel & apartment, Milimani Road, Nairobi.\nContacts: Thomas 0790821517 (中文), John 0720329499`,
+            zh: `${name} 您好，您的货物 ${ref} ${over ? `已在仓库存放 ${days} 天` : '正在仓库等待提取'}。请${unpaid ? '先完成付款并' : ''}尽快提货。\n提货地址：Kivi Milimani Hotel & apartment, Milimani Road, Nairobi\n联系人：Thomas 0790821517（中文），John 0720329499`
+        };
+        const modal = packageDialog(`<h2>Remind ${esc(name)}</h2><div class="follow-tabs"><button type="button" data-lang="en" class="active">English</button><button type="button" data-lang="zh">中文</button></div><textarea rows="7">${esc(texts.en)}</textarea><div class="dialog-actions"><button class="primary" data-wa>Open WhatsApp</button><button class="secondary" data-copy>Copy message</button><button class="secondary" data-close>Close</button></div>`);
+        const box = modal.querySelector('textarea');
+        const done = () => { const sent = saved('dexReminded', {}); sent[pkg.id] = Date.now(); keep('dexReminded', sent); };
+        modal.querySelectorAll('[data-lang]').forEach(b => { b.onclick = () => { box.value = texts[b.dataset.lang]; modal.querySelectorAll('[data-lang]').forEach(o => o.classList.toggle('active', o === b)); }; });
+        modal.querySelector('[data-close]').onclick = () => { modal.remove(); render(); };
+        modal.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(box.value); done(); toast('Message copied.'); } catch { box.select(); toast('Press Ctrl+C to copy.', 'error'); } };
+        modal.querySelector('[data-wa]').onclick = async () => {
+            let phone = String(pkg.phone || pkg.consignee_phone || '').replace(/\D/g, '');
+            if (phone.startsWith('0')) phone = '254' + phone.slice(1);
+            if (phone.length < 10) return toast('This package has no usable phone number.', 'error');
+            const url = `https://wa.me/${phone}?text=${encodeURIComponent(box.value)}`;
+            const ok = window.dexAdmin?.openExternal ? await window.dexAdmin.openExternal(url) : window.open(url, '_blank');
+            if (ok) done(); else toast('WhatsApp could not be opened. Copy the message instead.', 'error');
+        };
+    }
+    function layoutFollowUp() {
+        const root = document.querySelector('.follow');
+        if (!root || root.dataset.ready) return;
+        root.dataset.ready = '1';
+        const over = root.dataset.kind === 'overstayed';
+        root.querySelectorAll('.follow-bar [data-follow-tab]').forEach(b => { b.onclick = () => { if (over) { limit = Number(b.dataset.followTab); keep('dexStayDays', limit); } else filter = b.dataset.followTab; pages.remind = 0; render(); }; });
+        root.querySelectorAll('[data-remind]').forEach(b => { b.onclick = () => { const pkg = (state.data.packages || []).find(x => String(x.id) === b.dataset.remind); if (pkg) remind(pkg, over); }; });
+        const search = root.querySelector('.follow-search');
+        search.oninput = () => { find = search.value; pages.remind = 0; pageFollow(); };
+        pageFollow();
+    }
+    function pageFollow() {
+        const root = document.querySelector('.follow');
+        if (root) paginate('remind', [...root.querySelectorAll('li:not(.none)')], root.querySelector('.panel'), li => has(li, find.trim().toLowerCase()), 62);
+    }
+
     async function readPermissions(employeeId) {
         const rows = await request(`rest/v1/staff_permissions?employee_id=eq.${encodeURIComponent(employeeId)}&select=*`);
-        return clean((rows || []).find(r => String(r.employee_id) === String(employeeId))?.permissions);
+        const raw = (rows || []).find(r => String(r.employee_id) === String(employeeId))?.permissions;
+        if (!raw) return null;
+        const allow = cleanAllow(raw);
+        if (allow) return allow;
+        // Legacy denial-only row { pages, actions }: convert to an allow list.
+        const deniedPages = Array.isArray(raw.pages) ? raw.pages : [], deniedActions = Array.isArray(raw.actions) ? raw.actions : [];
+        const pageDenied = id => deniedPages.includes(id) || (id === 'packages' && ['shipments', 'my_packages', 'sales_packages', 'warehouse_packages'].some(x => deniedPages.includes(x)));
+        const actionDenied = id => deniedActions.includes(id) || ((id === 'link_payment' || id === 'link_staff') && deniedActions.includes('link'));
+        return { screens: screens.map(s => s[0]).filter(id => !pageDenied(id)), actions: actions.map(a => a[0]).filter(id => !actionDenied(id)) };
     }
     async function loadMine(uid) {
-        const key = `dexPerm:${uid}`;
+        const key = `dexAccess:${uid}`;
         try {
             const own = await request(`rest/v1/employees?user_id=eq.${encodeURIComponent(uid)}&select=*`);
             const me = (own || []).find(e => String(e.user_id) === String(uid)) || state.employee;
             if (!me?.id) return;
             mine = await readPermissions(me.id);
-            try { localStorage.setItem(key, JSON.stringify(mine)); } catch { }
+            keep(key, mine);
+            try { localStorage.setItem(`dexPerm:${uid}`, JSON.stringify(mine)); } catch { }
         } catch {
-            try { mine = clean(JSON.parse(localStorage.getItem(key))); } catch { }
+            mine = cleanAllow(saved(key, null));
+            if (!mine) { try { mine = cleanAllow(JSON.parse(localStorage.getItem(`dexPerm:${uid}`))); } catch { } }
         }
-        enhance();
+        if (mine) render();
     }
     function applyPermissions() {
         const uid = state.session?.user?.id;
-        if (!uid || !state.role || state.role === 'admin') { mine = clean(); loadedFor = null; return; }
-        if (loadedFor !== uid) { loadedFor = uid; mine = clean(); loadMine(uid); }
-        const off = (node, yes) => node.classList.toggle('perm-off', yes);
-        document.querySelectorAll('[data-page],[data-to],[data-goto]').forEach(n => off(n, mine.pages.includes(n.dataset.page || n.dataset.to || n.dataset.goto)));
-        const no = key => mine.actions.includes(key);
-        document.querySelectorAll('[data-link-payment]').forEach(n => off(n, no('link')));
-        document.querySelectorAll('[data-delete-payment]').forEach(n => off(n, no('delete_payment')));
-        document.querySelectorAll('.pay-tools .primary,.ov-actions [data-pay],.pay-modal').forEach(n => off(n, no('add_payment')));
-        document.querySelectorAll('.location-edit').forEach(n => off(n, no('location')));
+        if (!uid || !state.role || state.role === 'admin') { mine = null; loadedFor = null; return; }
+        if (loadedFor !== uid) { loadedFor = uid; mine = null; loadMine(uid); }
+        if (!mine) return;
+        const off = (selector, key) => document.querySelectorAll(selector).forEach(n => n.classList.toggle('perm-off', !mine.actions.includes(key)));
+        off('[data-link-payment]', 'link_payment');
+        off('[data-delete-payment]', 'delete_payment');
+        off('.pay-tools .primary,.pay-modal', 'add_payment');
+        off('[onclick^="correctPayment"],[data-unlink-allocation]', 'correct_payment');
+        off('.location-edit,[data-edit-package-location]', 'location');
+        off('[data-remind]', 'reminder');
+        off('#manifest-preview button.primary', 'import');
+        document.querySelectorAll('#broadcast-form').forEach(f => f.closest('.panel').classList.toggle('perm-off', !mine.actions.includes('announce')));
+        // Package rows: anything not on the assigned list is hidden.
         document.querySelectorAll('.package-actions button').forEach(n => {
             const t = n.textContent.trim();
-            off(n, (/^link/i.test(t) && no('link')) || (/^release/i.test(t) && no('release')) || (/^reminder/i.test(t) && no('reminder')));
+            const key = /^link/i.test(t) ? 'link_payment' : /^(sales|assign)/i.test(t) ? 'link_staff' : /release/i.test(t) ? 'release' : /reminder/i.test(t) ? 'reminder' : null;
+            const viewOnly = n.hasAttribute('data-package-details') || /^(more|less|details|view|payment|update|track)/i.test(t);
+            n.classList.toggle('perm-off', key ? !mine.actions.includes(key) : !viewOnly);
         });
-        if (mine.pages.includes(state.page)) {
-            const next = navItems(state.role).map(i => i[0]).find(id => !mine.pages.includes(id));
-            if (next) { state.page = next; render(); }
-        }
     }
     async function openPermissions(employee) {
         let current;
@@ -2599,31 +2713,34 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
         if (role === 'admin') { toast('Administrators always have full access.'); return; }
         const back = el('div', 'package-dialog-backdrop'), box = el('div', 'package-dialog perm-dialog');
         const boxes = [];
+        if (!current) current = { screens: defaultScreens(role), actions: roleActions[role] || ['announce'] };
         const group = (title, kind, items) => {
             box.append(el('h3', '', title));
             const grid = el('div', 'perm-grid');
             items.forEach(([id, label]) => {
                 const row = el('label', 'perm-row'), input = el('input', 'perm-switch');
-                input.type = 'checkbox'; input.checked = !current[kind].includes(id);
+                input.type = 'checkbox'; input.checked = current[kind].includes(id);
                 row.append(el('span', '', label), input); grid.append(row); boxes.push({ kind, id, input });
             });
             box.append(grid);
         };
-        box.append(el('h2', '', name), el('p', '', `${roleLabel(role)} · switch off anything this person should not use.`));
-        group('Screens', 'pages', navItems(role).map(([id, label]) => [id, id === 'payment_control' ? 'Payment corrections' : label]));
-        group('Actions', 'actions', actions);
+        box.append(el('h2', '', name), el('p', '', `${roleLabel(role)} · switch on exactly what this person may see and do.`));
+        group('Can see', 'screens', screens);
+        group('Can do', 'actions', actions);
         const bar = el('div', 'dialog-actions'), save = el('button', 'primary', 'Save access'), cancel = el('button', 'secondary', 'Cancel');
         save.type = cancel.type = 'button';
         cancel.onclick = () => back.remove();
         back.onclick = e => { if (e.target === back) back.remove(); };
         save.onclick = async () => {
-            const permissions = { pages: [], actions: [] };
-            boxes.forEach(b => { if (!b.input.checked) permissions[b.kind].push(b.id); });
-            if (navItems(role).every(([id]) => permissions.pages.includes(id))) return toast('Leave at least one screen switched on.', 'error');
+            const allowed = { screens: [], actions: [] };
+            boxes.forEach(b => { if (b.input.checked) allowed[b.kind].push(b.id); });
+            if (!allowed.screens.length) return toast('Leave at least one screen switched on.', 'error');
+            // pages keeps the legacy denial list so older builds keep working.
+            const permissions = { screens: allowed.screens, actions: allowed.actions, pages: screens.map(s => s[0]).filter(id => !allowed.screens.includes(id)) };
             save.disabled = true;
             try {
-                const saved = await request('rest/v1/staff_permissions?on_conflict=employee_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ employee_id: String(employee.id), permissions, updated_at: new Date().toISOString() }) });
-                if (!Array.isArray(saved) || !saved.length) throw new Error('the backend did not confirm the change');
+                const result = await request('rest/v1/staff_permissions?on_conflict=employee_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ employee_id: String(employee.id), permissions, updated_at: new Date().toISOString() }) });
+                if (!Array.isArray(result) || !result.length) throw new Error('the backend did not confirm the change');
                 back.remove(); toast(`Access updated for ${name}.`);
             } catch (e) { save.disabled = false; toast(`Not saved: ${e.message}`, 'error'); }
         };
@@ -2638,6 +2755,33 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
             row.addEventListener('click', e => { if (!e.target.closest('button')) openPermissions(employee); });
             row.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === row) openPermissions(employee); });
         });
+    }
+    // Staff overview: same dashboard language as the admin one; the period filter stays.
+    function layoutStaffOverview() {
+        const content = document.querySelector('.app-shell.page-overview .content');
+        const grid = content?.querySelector('.employee-overview-grid');
+        if (!grid || content.querySelector('.ov')) return;
+        const metrics = [...content.querySelectorAll('.metrics .metric')];
+        const value = re => metrics.find(m => re.test(m.querySelector('span')?.textContent || ''))?.querySelector('strong')?.textContent || '—';
+        const all = state.data.packages || [];
+        const paid = all.filter(x => /^(paid|cleared|released|collected)$/i.test(x.status || '')).length;
+        const share = all.length ? Math.round(paid / all.length * 100) : 0;
+        const pages = navItems(state.role).filter(([id]) => id !== 'overview' && id !== 'announcements');
+        const latest = all.slice(0, 4).map(x => {
+            const name = String(x.consignee || x.consignee_name || 'Customer'), st = String(x.status || 'registered').toLowerCase();
+            return `<li><em>${esc(name.slice(0, 1).toUpperCase())}</em><div><b>${esc(name)}</b><small>${esc(x.tracking_number || x.id)}</small></div><span class="badge ${esc(st.replace(/_/g, '-'))}">${esc(st.replace(/_/g, ' '))}</span></li>`;
+        }).join('') || '<li>No packages yet</li>';
+        const view = el('div', 'ov ov-staff');
+        view.innerHTML = `
+          <article class="ov-card ov-hero"><small>My commission</small><strong>${esc(value(/commission/i))}</strong>
+            <div class="ov-actions">${pages.slice(0, 2).map(([id, label]) => `<button data-to="${esc(id)}">${esc(label)}</button>`).join('')}</div></article>
+          <article class="ov-card ov-ring"><svg viewBox="0 0 36 36" role="img" aria-label="${share}% paid"><circle cx="18" cy="18" r="15.9"/><circle class="v" cx="18" cy="18" r="15.9" stroke-dasharray="${share} 100" transform="rotate(-90 18 18)"/><text x="18" y="20.5">${share}%</text></svg>
+            <dl><dt>Paid</dt><dd>${paid}</dd><dt class="due">Not yet paid</dt><dd>${all.length - paid}</dd></dl></article>
+          <article class="ov-card ov-due"><small>Total sold</small><strong>${esc(value(/sold/i))}</strong><span>${esc(value(/customers/i))} customers</span></article>
+          <article class="ov-card ov-latest ov-wide"><header><h2>Latest packages</h2></header><ul>${latest}</ul></article>`;
+        view.querySelectorAll('[data-to]').forEach(b => { b.onclick = () => { state.page = b.dataset.to; render(); }; });
+        content.querySelector('.metrics').remove();
+        grid.replaceWith(view);
     }
     function layoutLists() {
         const records = document.querySelector('.pay-records');
@@ -2685,7 +2829,7 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
             nav.dataset.grouped = '1';
             const fix = nav.querySelector('[data-page="payment_control"] .label');
             if (fix) fix.textContent = 'Payment corrections';
-            [['shipments', 'Cargo'], ['payments', 'Money'], ['staff', 'Team'], ['audit', 'Records']].forEach(([page, name]) => nav.querySelector(`[data-page="${page}"]`)?.before(el('p', 'nav-group', name)));
+            [['shipments', 'Cargo'], ['packages', 'Cargo'], ['payments', 'Money'], ['my_commissions', 'Money'], ['staff', 'Team'], ['announcements', state.role === 'admin' ? '' : 'Team'], ['audit', 'Records']].filter(g => g[1]).forEach(([page, name]) => [...nav.querySelectorAll('.nav-group')].some(g => g.textContent === name) || nav.querySelector(`[data-page="${page}"]`)?.before(el('p', 'nav-group', name)));
             const pay = nav.querySelector('[data-page="payments"]'), corr = nav.querySelector('[data-page="payment_control"]');
             if (pay && corr) pay.after(corr);
         }
@@ -2720,6 +2864,8 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
         layoutManifest();
         layoutTeam();
         layoutOverview();
+        layoutStaffOverview();
+        layoutFollowUp();
         layoutPermissions();
         applyPermissions();
         const h1 = document.querySelector('.topbar h1');

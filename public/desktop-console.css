@@ -914,4 +914,54 @@ input.perm-switch::after{content:"";position:absolute;top:3px;left:3px;width:14p
 input.perm-switch:checked{background:var(--green)}
 input.perm-switch:checked::after{left:19px}
 
-
+/* ---------- Demo improvements: follow-up lists, staff overview, reminders ---------- */
+.ov-staff{margin-top:2px}
+.ov-staff .ov-wide{grid-column:1/-1}
+.ov-staff .ov-latest ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));column-gap:28px}
+.page-overview .commission-filter-bar{display:flex;gap:10px;margin-bottom:12px}
+.page-my_commissions .commission-filter-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end;margin-bottom:12px;padding:12px 14px;background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--r-lg)}
+.page-my_commissions .metric{padding:12px 16px}
+.page-my_commissions .table-wrap{overflow:visible}
+.page-my_commissions .table-wrap>table{width:100%;min-width:0;table-layout:fixed}
+.page-my_commissions th,.page-my_commissions td{white-space:normal;overflow-wrap:anywhere;padding-left:8px;padding-right:8px}
+.page-my_commissions td[colspan]{display:table-cell;text-align:center}
+.page-reminders .package-list-panel{padding:0;background:transparent;border:0}
+.page-reminders .package-list-panel>.panel-head{display:none}
+.page-reminders .package-table-wrap table,.page-reminders .package-table-wrap tbody{display:block}
+.page-reminders .package-table-wrap{border:0}
+.page-reminders thead{display:none}
+.page-reminders tbody tr{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px 14px;padding:12px 16px;margin-bottom:8px;background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--r-md)}
+.page-reminders tbody tr[hidden]{display:none}
+.app-shell.page-reminders .package-table-wrap td{display:block;width:auto;min-width:0;padding:0;border:0;background:transparent}
+.page-reminders td::before{content:attr(data-label);display:block;font-size:11px;color:var(--faint)}
+.app-shell.page-reminders .package-table-wrap td.package-actions{grid-column:1/-1;width:auto}
+.page-reminders td.package-actions::before{display:none}
+.page-team_performance .content>.panel{background:transparent;border:0;padding:0}
+.page-team_performance .content>.panel{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.page-team_performance .panel-head{display:none}
+.page-team_performance .staff-performance{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:18px;background:var(--surface);border:1px solid var(--line-soft);border-radius:20px}
+.page-team_performance .staff-performance>div:first-child{grid-column:1/-1}
+.page-team_performance .staff-performance b{display:block;font-size:18px}
+.page-team_performance .staff-performance small{color:var(--muted)}
+.page-reminders .package-actions .extra:not(.perm-off){display:inline-flex!important}
+.page-reminders .package-actions button:not([class~="extra"]):not([data-package-details]){display:none}
+.follow-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
+.follow-bar>span{color:var(--muted);font-size:13px}
+.follow-search{margin-left:auto;width:270px}
+.follow-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.follow-tabs button{padding:8px 14px;border:1px solid var(--line);border-radius:99px;background:transparent;color:var(--text);font-size:13px}
+.follow-tabs button.active{background:var(--orange);border-color:var(--orange);color:var(--orange-ink);font-weight:600}
+.follow>.panel{padding:6px 18px 12px}
+.follow-list{list-style:none;margin:0;padding:0}
+.follow-list li{display:grid;grid-template-columns:36px minmax(0,1.4fr) minmax(0,1.2fr) minmax(0,1fr) 92px 90px;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--line-soft)}
+.follow-list li[hidden]{display:none}
+.follow-list li.none{display:block;color:var(--muted);text-align:center}
+.follow-list em{width:36px;height:36px;display:grid;place-items:center;border-radius:12px;background:var(--raised);font-style:normal;font-weight:700}
+.follow-list div{min-width:0}
+.follow-list div b,.follow-list div small{display:block;overflow-wrap:anywhere}
+.follow-list small{color:var(--muted)}
+.follow-list .late{color:var(--orange)}
+.follow-list .badge{justify-self:start}
+@media (max-width:1150px){.follow-list li{grid-template-columns:36px minmax(0,1fr) minmax(0,1fr) 90px}.follow-list .badge{grid-column:2}}
+.package-dialog textarea{margin-top:12px}
+.package-dialog textarea{display:block;width:100%}

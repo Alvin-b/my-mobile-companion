@@ -3244,3 +3244,462 @@ dashboardCommissionOverview = function () {
 function dexRefreshBridge() {
     return window.dexAdmin;
 }
+/* ==========================================================================
+   UX layer ported from DEXConsoledemo.html sample (UI only).
+   Rearranges existing screens/DOM; does not change data fetching,
+   Supabase queries, or business logic in the functions above.
+   Staff-permission switches use the `staff_permissions` table
+   (see supabase/migrations/*_staff_permissions.sql); until that
+   migration is applied, permission reads fall back to no restrictions.
+   ========================================================================== */
+/* ---------- UX layer: hideable sidebar, grouped menu, payment pop-up, tidier rows ---------- */
+(() => {
+    let payOpen = false, query = '';
+    const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text)
+        n.textContent = text; return n; };
+    const store = v => { try {
+        if (v === undefined)
+            return localStorage.getItem('dexNavHidden') === '1';
+        localStorage.setItem('dexNavHidden', v ? '1' : '0');
+    }
+    catch {
+        return false;
+    } };
+    const root = document.documentElement;
+    const arrow = () => {
+        const b = document.querySelector('.nav-toggle');
+        if (!b)
+            return;
+        const hidden = root.classList.contains('nav-hidden'), text = hidden ? '›' : '‹';
+        if (b.textContent !== text)
+            b.textContent = text;
+        b.title = (hidden ? 'Show' : 'Hide') + ' menu (Ctrl+B)';
+        b.setAttribute('aria-label', b.title);
+    };
+    const toggleNav = () => { store(root.classList.toggle('nav-hidden')); arrow(); };
+    root.classList.toggle('nav-hidden', !!store());
+    const setPay = open => { payOpen = open; document.querySelector('.pay-modal')?.classList.toggle('open', open); if (open)
+        document.querySelector('#evidence-type')?.focus(); };
+    const pages = { pay: 0, fix: 0, manifest: 0 };
+    let fixQuery = '', fixView = 'all';
+    // Show only as many records as fit the window, with Previous/Next for the rest.
+    function paginate(key, items, host, match, rowHeight) {
+        if (!host || !items.length)
+            return;
+        let bar = host.querySelector(':scope > .pager');
+        if (!bar) {
+            bar = el('div', 'pager');
+            const prev = el('button', 'row-btn', '‹ Previous'), info = el('span', ''), next = el('button', 'row-btn', 'Next ›');
+            prev.type = next.type = 'button';
+            bar.append(info, prev, next);
+            host.append(bar);
+        }
+        const [info, prev, next] = bar.children, found = items.filter(match);
+        const top = items[0].parentElement.getBoundingClientRect().top + (document.querySelector('.app-shell>main')?.scrollTop || 0);
+        const size = Math.max(3, Math.floor((innerHeight - top - 90) / rowHeight)), last = Math.max(0, Math.ceil(found.length / size) - 1);
+        pages[key] = Math.min(pages[key], last);
+        const shown = new Set(found.slice(pages[key] * size, (pages[key] + 1) * size));
+        items.forEach(i => { i.hidden = !shown.has(i); });
+        const text = found.length ? `${pages[key] * size + 1}–${pages[key] * size + shown.size} of ${found.length}` : 'No matching records';
+        if (info.textContent !== text)
+            info.textContent = text;
+        prev.disabled = pages[key] === 0;
+        next.disabled = pages[key] === last;
+        prev.onclick = () => { pages[key]--; enhance(); };
+        next.onclick = () => { pages[key]++; enhance(); };
+    }
+    const has = (node, q) => node.textContent.toLowerCase().includes(q);
+    function layoutManifest() {
+        const form = document.querySelector('#manifest-form');
+        const preview = document.querySelector('#manifest-preview');
+        if (preview) {
+            const table = preview.querySelector('table');
+            if (table)
+                paginate('manifest', [...table.querySelectorAll('tbody tr')], table.closest('article'), () => true, 50);
+        }
+        if (!form || form.dataset.styled)
+            return;
+        form.dataset.styled = '1';
+        const grid = form.closest('section'), side = grid.querySelector('article:not(.compose)');
+        grid.className = 'manifest';
+        const counts = [...side.querySelectorAll('.flow b')].map(n => n.textContent), help = side.querySelector('p.muted')?.textContent;
+        side.remove();
+        const select = form.querySelector('select'), input = form.querySelector('input[type=file]');
+        select.closest('label').hidden = true;
+        const types = el('div', 'cargo-types');
+        [['general', '✈', 'General cargo', 'By air'], ['special', '★', 'Special cargo', 'By air'], ['sea', '⚓', 'Sea cargo', 'By sea']].forEach(([value, icon, name, how], i) => {
+            const b = el('button', select.value === value ? 'active' : '');
+            b.type = 'button';
+            b.append(el('i', '', icon), el('b', '', name), el('small', '', `${how} · ${counts[i] ?? 0} packages`));
+            b.onclick = () => { select.value = value; [...types.children].forEach(c => c.classList.toggle('active', c === b)); };
+            types.append(b);
+        });
+        const drop = input.closest('label');
+        drop.className = 'drop-zone';
+        drop.textContent = '';
+        const title = el('b', '', 'Drop your Excel file here'), hint = el('span', '', 'or click to browse · .xlsx only');
+        drop.append(el('i', '', '⇧'), title, hint, input);
+        const show = () => { const f = input.files[0]; title.textContent = f ? f.name : 'Drop your Excel file here'; drop.classList.toggle('filled', !!f); };
+        input.onchange = show;
+        drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+        drop.ondragleave = () => drop.classList.remove('over');
+        drop.ondrop = e => {
+            e.preventDefault();
+            drop.classList.remove('over');
+            const f = e.dataTransfer.files[0];
+            if (!f || !/\.xlsx$/i.test(f.name)) {
+                title.textContent = 'Please choose an .xlsx file';
+                return;
+            }
+            input.files = e.dataTransfer.files;
+            show();
+        };
+        form.prepend(el('h3', '', '1. Choose the cargo type'), types, el('h3', '', '2. Add your manifest'));
+        form.querySelector('button.primary').textContent = 'Preview packages';
+        form.append(el('p', 'manifest-note', 'Nothing is saved until you confirm on the next step.'));
+        const panel = form.closest('article');
+        panel.querySelector('.panel-head')?.remove();
+        if (help) {
+            const d = el('details', 'manifest-help');
+            d.append(el('summary', '', 'What should my file contain?'), el('p', '', help));
+            panel.append(d);
+        }
+    }
+    function layoutTeam() {
+        const form = document.querySelector('#broadcast-form');
+        if (form && !form.dataset.styled) {
+            form.dataset.styled = '1';
+            const select = form.querySelector('select[name="target"]'), text = form.querySelector('textarea');
+            if (select && text) {
+                const chips = el('div', 'audience');
+                [...select.options].forEach(o => {
+                    const b = el('button', o.value === select.value ? 'active' : '', o.textContent);
+                    b.type = 'button';
+                    b.onclick = () => { select.value = o.value; [...chips.children].forEach(c => c.classList.toggle('active', c === b)); };
+                    chips.append(b);
+                });
+                select.closest('label').hidden = true;
+                form.prepend(chips);
+                const count = el('small', 'char-count', `0 / ${text.maxLength}`);
+                text.addEventListener('input', () => { count.textContent = `${text.value.length} / ${text.maxLength}`; });
+                text.closest('label').after(count);
+                form.addEventListener('reset', () => { count.textContent = `0 / ${text.maxLength}`; [...chips.children].forEach((c, i) => c.classList.toggle('active', i === 0)); });
+            }
+        }
+        const add = document.querySelector('.page-staff #add-staff');
+        if (add && !document.querySelector('.staff-search')) {
+            const search = el('input', 'staff-search');
+            search.type = 'search';
+            search.placeholder = 'Search name, code or role';
+            search.oninput = () => { const q = search.value.trim().toLowerCase(); document.querySelectorAll('.page-staff tbody tr').forEach(r => { r.hidden = !has(r, q); }); };
+            add.before(search);
+        }
+    }
+    // Overview dashboard. Headline figures come from the app's own metric tiles.
+    function layoutOverview() {
+        const content = document.querySelector('.app-shell.page-overview .content');
+        if (!content || content.querySelector('.ov'))
+            return;
+        const tiles = [...content.querySelectorAll('.metric')];
+        const tile = re => tiles.find(m => re.test(m.querySelector('span')?.textContent || ''));
+        const value = re => tile(re)?.querySelector('strong')?.textContent || '—';
+        if (!tile(/revenue/i))
+            return;
+        const all = state.data.packages || [];
+        const total = Number(value(/packages$/i)) || 0, cleared = Number(value(/cleared/i)) || 0, unpaid = Number(value(/pending/i)) || 0;
+        const due = (tile(/pending/i)?.querySelector('small')?.textContent || '').replace(/ outstanding.*$/, '');
+        const share = cleared + unpaid ? Math.round(cleared / (cleared + unpaid) * 100) : 0;
+        const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+        const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return d; });
+        const counts = days.map(d => all.filter(x => { const t = new Date(x.registered_at || x.created_at || x.imported_at); return dayKey(t) === dayKey(d); }).length);
+        const max = Math.max(1, ...counts);
+        const bars = days.map((d, i) => `<div title="${counts[i]} on ${d.toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })}"><b>${counts[i] || ''}</b><i style="height:${counts[i] ? Math.max(8, counts[i] / max * 100) : 3}%"></i><small>${d.getDate()}</small></div>`).join('');
+        const latest = all.slice(0, 4).map(x => {
+            const name = String(x.consignee || x.consignee_name || 'Customer'), st = String(x.status || 'registered').toLowerCase();
+            return `<li><em>${esc(name.slice(0, 1).toUpperCase())}</em><div><b>${esc(name)}</b><small>${esc(x.tracking_number || x.id)}</small></div><span class="badge ${esc(st.replace(/_/g, '-'))}">${esc(st.replace(/_/g, ' '))}</span></li>`;
+        }).join('') || '<li>No packages yet</li>';
+        const view = document.createElement('div');
+        view.className = 'ov';
+        view.innerHTML = `
+          <article class="ov-card ov-hero"><small>Total revenue</small><strong>${esc(value(/revenue/i))}</strong>
+            <div class="ov-actions"><button data-to="payments" data-pay>+ Add payment</button><button data-to="manifests">Import manifest</button></div></article>
+          <article class="ov-card ov-ring"><svg viewBox="0 0 36 36" role="img" aria-label="${share}% cleared"><circle cx="18" cy="18" r="15.9"/><circle class="v" cx="18" cy="18" r="15.9" stroke-dasharray="${share} 100" transform="rotate(-90 18 18)"/><text x="18" y="20.5">${share}%</text></svg>
+            <dl><dt>Cleared</dt><dd>${cleared}</dd><dt class="due">Unpaid</dt><dd>${unpaid}</dd></dl></article>
+          <button class="ov-card ov-due" data-to="shipments"><small>Money to collect</small><strong>${esc(due || '—')}</strong><span>Follow up →</span></button>
+          <article class="ov-card ov-chart"><header><h2>New packages</h2><small>${total} this month</small></header><div class="ov-bars">${bars}</div></article>
+          <article class="ov-card ov-latest"><header><h2>Latest</h2><button class="text-btn" data-to="shipments">View all →</button></header><ul>${latest}</ul></article>`;
+        view.querySelectorAll('[data-to]').forEach(b => { b.onclick = () => { if (b.hasAttribute('data-pay'))
+            payOpen = true; state.page = b.dataset.to; render(); }; });
+        content.replaceChildren(view);
+    }
+    // Staff permissions. Only denials are stored, so this can narrow a role but never widen it.
+    const actions = [['link', 'Link packages and payments'], ['add_payment', 'Upload payment evidence'], ['delete_payment', 'Delete payment evidence'], ['release', 'Release packages'], ['location', 'Edit package location'], ['reminder', 'Send client reminders']];
+    let mine = { pages: [], actions: [] }, loadedFor = null;
+    const clean = p => ({ pages: Array.isArray(p?.pages) ? p.pages : [], actions: Array.isArray(p?.actions) ? p.actions : [] });
+    async function readPermissions(employeeId) {
+        const rows = await request(`rest/v1/staff_permissions?employee_id=eq.${encodeURIComponent(employeeId)}&select=*`);
+        return clean((rows || []).find(r => String(r.employee_id) === String(employeeId))?.permissions);
+    }
+    async function loadMine(uid) {
+        const key = `dexPerm:${uid}`;
+        try {
+            const own = await request(`rest/v1/employees?user_id=eq.${encodeURIComponent(uid)}&select=*`);
+            const me = (own || []).find(e => String(e.user_id) === String(uid)) || state.employee;
+            if (!me?.id)
+                return;
+            mine = await readPermissions(me.id);
+            try {
+                localStorage.setItem(key, JSON.stringify(mine));
+            }
+            catch { }
+        }
+        catch {
+            try {
+                mine = clean(JSON.parse(localStorage.getItem(key)));
+            }
+            catch { }
+        }
+        enhance();
+    }
+    function applyPermissions() {
+        const uid = state.session?.user?.id;
+        if (!uid || !state.role || state.role === 'admin') {
+            mine = clean();
+            loadedFor = null;
+            return;
+        }
+        if (loadedFor !== uid) {
+            loadedFor = uid;
+            mine = clean();
+            loadMine(uid);
+        }
+        const off = (node, yes) => node.classList.toggle('perm-off', yes);
+        document.querySelectorAll('[data-page],[data-to],[data-goto]').forEach(n => off(n, mine.pages.includes(n.dataset.page || n.dataset.to || n.dataset.goto)));
+        const no = key => mine.actions.includes(key);
+        document.querySelectorAll('[data-link-payment]').forEach(n => off(n, no('link')));
+        document.querySelectorAll('[data-delete-payment]').forEach(n => off(n, no('delete_payment')));
+        document.querySelectorAll('.pay-tools .primary,.ov-actions [data-pay],.pay-modal').forEach(n => off(n, no('add_payment')));
+        document.querySelectorAll('.location-edit').forEach(n => off(n, no('location')));
+        document.querySelectorAll('.package-actions button').forEach(n => {
+            const t = n.textContent.trim();
+            off(n, (/^link/i.test(t) && no('link')) || (/^release/i.test(t) && no('release')) || (/^reminder/i.test(t) && no('reminder')));
+        });
+        if (mine.pages.includes(state.page)) {
+            const next = navItems(state.role).map(i => i[0]).find(id => !mine.pages.includes(id));
+            if (next) {
+                state.page = next;
+                render();
+            }
+        }
+    }
+    async function openPermissions(employee) {
+        let current;
+        try {
+            current = await readPermissions(employee.id);
+        }
+        catch (e) {
+            toast(`Permissions could not be loaded: ${e.message}. Check that the staff_permissions table exists.`, 'error');
+            return;
+        }
+        const role = normalizeRole(employee.role), name = employee.full_name || employee.name || employee.email;
+        if (role === 'admin') {
+            toast('Administrators always have full access.');
+            return;
+        }
+        const back = el('div', 'package-dialog-backdrop'), box = el('div', 'package-dialog perm-dialog');
+        const boxes = [];
+        const group = (title, kind, items) => {
+            box.append(el('h3', '', title));
+            const grid = el('div', 'perm-grid');
+            items.forEach(([id, label]) => {
+                const row = el('label', 'perm-row'), input = el('input', 'perm-switch');
+                input.type = 'checkbox';
+                input.checked = !current[kind].includes(id);
+                row.append(el('span', '', label), input);
+                grid.append(row);
+                boxes.push({ kind, id, input });
+            });
+            box.append(grid);
+        };
+        box.append(el('h2', '', name), el('p', '', `${roleLabel(role)} · switch off anything this person should not use.`));
+        group('Screens', 'pages', navItems(role).map(([id, label]) => [id, id === 'payment_control' ? 'Payment corrections' : label]));
+        group('Actions', 'actions', actions);
+        const bar = el('div', 'dialog-actions'), save = el('button', 'primary', 'Save access'), cancel = el('button', 'secondary', 'Cancel');
+        save.type = cancel.type = 'button';
+        cancel.onclick = () => back.remove();
+        back.onclick = e => { if (e.target === back)
+            back.remove(); };
+        save.onclick = async () => {
+            const permissions = { pages: [], actions: [] };
+            boxes.forEach(b => { if (!b.input.checked)
+                permissions[b.kind].push(b.id); });
+            if (navItems(role).every(([id]) => permissions.pages.includes(id)))
+                return toast('Leave at least one screen switched on.', 'error');
+            save.disabled = true;
+            try {
+                const saved = await request('rest/v1/staff_permissions?on_conflict=employee_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ employee_id: String(employee.id), permissions, updated_at: new Date().toISOString() }) });
+                if (!Array.isArray(saved) || !saved.length)
+                    throw new Error('the backend did not confirm the change');
+                back.remove();
+                toast(`Access updated for ${name}.`);
+            }
+            catch (e) {
+                save.disabled = false;
+                toast(`Not saved: ${e.message}`, 'error');
+            }
+        };
+        bar.append(save, cancel);
+        box.append(bar);
+        back.append(box);
+        document.body.append(back);
+    }
+    function layoutPermissions() {
+        document.querySelectorAll('.page-staff tbody tr:not([data-perm])').forEach(row => {
+            const id = row.querySelector('[data-employee]')?.dataset.employee;
+            const employee = (state.data.employees || []).find(e => String(e.id) === String(id));
+            if (!employee || state.role !== 'admin')
+                return;
+            row.dataset.perm = '1';
+            row.tabIndex = 0;
+            row.title = 'Click to manage access';
+            row.addEventListener('click', e => { if (!e.target.closest('button'))
+                openPermissions(employee); });
+            row.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === row)
+                openPermissions(employee); });
+        });
+    }
+    function layoutLists() {
+        const records = document.querySelector('.pay-records');
+        if (records) {
+            records.querySelectorAll('[data-link-payment]').forEach(b => { if (b.textContent !== 'Link')
+                b.textContent = 'Link'; });
+            records.querySelectorAll('[data-delete-payment]').forEach(b => { if (b.textContent !== 'Delete')
+                b.textContent = 'Delete'; });
+            paginate('pay', [...records.querySelectorAll('tbody tr')].filter(r => !r.querySelector('.empty')), records, r => has(r, query), 56);
+        }
+        const list = document.querySelector('.payment-control-list');
+        if (!list)
+            return;
+        const tiles = [...document.querySelectorAll('.payment-control-metrics article')];
+        ['all', 'linked', 'open'].forEach((view, i) => {
+            const t = tiles[i];
+            if (!t)
+                return;
+            t.classList.toggle('active', fixView === view);
+            t.tabIndex = 0;
+            t.setAttribute('role', 'button');
+            t.onclick = () => { fixView = view; pages.fix = 0; enhance(); };
+            t.onkeydown = e => { if (e.key === 'Enter')
+                t.onclick(); };
+        });
+        if (!document.querySelector('.fix-search')) {
+            const s = el('input', 'fix-search');
+            s.type = 'search';
+            s.placeholder = 'Search reference, name or amount';
+            s.value = fixQuery;
+            s.oninput = () => { fixQuery = s.value.trim().toLowerCase(); pages.fix = 0; enhance(); };
+            document.querySelector('.payment-control-metrics')?.append(s);
+        }
+        const cards = [...list.querySelectorAll('.payment-control-card')];
+        cards.forEach(c => {
+            const fix = c.querySelector('[onclick^="correctPayment"]');
+            if (fix && fix.textContent !== 'Correct') {
+                fix.textContent = 'Correct';
+                fix.title = 'Correct payment amount or details';
+            }
+            const link = c.querySelector('[data-link-payment]'), del = c.querySelector('[data-delete-payment]');
+            if (link && link.textContent !== 'Link')
+                link.textContent = 'Link';
+            if (del && del.textContent !== 'Delete')
+                del.textContent = 'Delete';
+        });
+        paginate('fix', cards, list, c => has(c, fixQuery) && (fixView === 'all' || (fixView === 'linked') === !c.querySelector('.payment-control-unlinked')), 82);
+    }
+    function enhance() {
+        const shellNode = document.querySelector('.app-shell');
+        if (shellNode && !shellNode.querySelector(':scope > .nav-toggle')) {
+            const b = el('button', 'nav-toggle');
+            b.type = 'button';
+            b.onclick = toggleNav;
+            shellNode.append(b);
+        }
+        arrow();
+        const nav = document.querySelector('.sidebar nav');
+        if (nav && !nav.dataset.grouped) {
+            nav.dataset.grouped = '1';
+            const fix = nav.querySelector('[data-page="payment_control"] .label');
+            if (fix)
+                fix.textContent = 'Payment corrections';
+            [['shipments', 'Cargo'], ['payments', 'Money'], ['staff', 'Team'], ['audit', 'Records']].forEach(([page, name]) => nav.querySelector(`[data-page="${page}"]`)?.before(el('p', 'nav-group', name)));
+            const pay = nav.querySelector('[data-page="payments"]'), corr = nav.querySelector('[data-page="payment_control"]');
+            if (pay && corr)
+                pay.after(corr);
+        }
+        const form = document.querySelector('#payment-upload');
+        if (form && !form.closest('.pay-modal')) {
+            const panel = form.closest('section'), records = panel.nextElementSibling;
+            const modal = el('div', 'pay-modal' + (payOpen ? ' open' : ''));
+            const close = el('button', 'dialog-close', '×');
+            close.type = 'button';
+            close.setAttribute('aria-label', 'Close');
+            close.onclick = () => setPay(false);
+            panel.before(modal);
+            modal.append(panel);
+            panel.append(close);
+            modal.onclick = e => { if (e.target === modal)
+                setPay(false); };
+            if (records) {
+                records.classList.add('pay-records');
+                const add = el('button', 'primary', '+ Add payment'), search = el('input', 'pay-search');
+                add.type = 'button';
+                add.onclick = () => setPay(true);
+                search.type = 'search';
+                search.placeholder = 'Search reference, name or amount';
+                search.value = query;
+                search.oninput = () => { query = search.value.trim().toLowerCase(); pages.pay = 0; enhance(); };
+                const tools = el('div', 'pay-tools');
+                tools.append(search, add);
+                records.querySelector('.panel-head')?.append(tools);
+            }
+        }
+        document.querySelectorAll('.package-actions:not([data-tidy])').forEach(cell => {
+            const buttons = [...cell.querySelectorAll('button')];
+            if (buttons.length < 3)
+                return;
+            cell.dataset.tidy = '1';
+            buttons.slice(1).forEach(b => b.classList.add('extra'));
+            const more = el('button', 'row-btn', 'More ▾');
+            more.type = 'button';
+            more.onclick = () => { more.textContent = cell.classList.toggle('expanded') ? 'Less ▴' : 'More ▾'; };
+            buttons[0].after(more);
+        });
+        layoutLists();
+        layoutManifest();
+        layoutTeam();
+        layoutOverview();
+        layoutPermissions();
+        applyPermissions();
+        const h1 = document.querySelector('.topbar h1');
+        if (h1 && h1.textContent === 'Payment control')
+            h1.textContent = 'Payment corrections';
+    }
+    addEventListener('resize', enhance);
+    document.addEventListener('click', e => { if (e.target.closest('#refresh,#signout'))
+        loadedFor = null; }, true);
+    const dexAppNode = document.querySelector('#app');
+    if (dexAppNode)
+        new MutationObserver(enhance).observe(dexAppNode, { childList: true, subtree: true });
+    document.addEventListener('reset', e => { if (e.target.id === 'payment-upload')
+        setPay(false); }, true);
+    document.addEventListener('paste', () => { if (document.querySelector('#payment-upload') && !payOpen)
+        setPay(true); }, true);
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && payOpen)
+            setPay(false);
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && document.querySelector('.sidebar')) {
+            e.preventDefault();
+            toggleNav();
+        }
+    });
+    enhance();
+})();

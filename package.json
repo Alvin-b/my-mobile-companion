@@ -14,6 +14,8 @@
     "desktop:dir": "node scripts/build-desktop-renderer.mjs && electron-builder --dir",
     "desktop:win": "node scripts/build-desktop-renderer.mjs && electron-builder --win nsis --x64 --publish never",
     "test:desktop": "node --test electron/*.test.cjs",
+    "test:lib": "node --experimental-transform-types --test src/lib/admin-api.test.ts",
+    "test": "npm run test:desktop && npm run test:lib",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

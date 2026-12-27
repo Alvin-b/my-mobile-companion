@@ -78,11 +78,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "theme-color", content: "#070A12" },
+      { name: "theme-color", content: "#0c0a1d" },
       { title: "DEXCARGO Ops — Kenya Logistics" },
-      { name: "description", content: "Mobile operations app for DEXCARGO Kenya: package intake, M-Pesa payments, warehouse tracking, WhatsApp updates, and staff commissions." },
+      {
+        name: "description",
+        content:
+          "Mobile operations app for DEXCARGO Kenya: package intake, M-Pesa payments, warehouse tracking, WhatsApp updates, and staff commissions.",
+      },
       { property: "og:title", content: "DEXCARGO Ops" },
-      { property: "og:description", content: "Kenya logistics operations — intake, payments, collections and commissions." },
+      {
+        property: "og:description",
+        content: "Kenya logistics operations — intake, payments, collections and commissions.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -93,7 +100,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap",
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],

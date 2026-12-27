@@ -61,96 +61,96 @@
 }
 
 :root {
-  /* DEXCARGO Ops dark palette (ported from prototype) */
+  /* DEX Console palette (DEXConsoledemo.html sample): indigo ground, cobalt = information, orange = action. */
   --radius: 0.75rem;
-  --bg: #070A12;
-  --s1: #111827;
-  --s2: #161F30;
-  --s3: #1C2639;
-  --s4: #243047;
-  --b1: rgba(148,163,184,.12);
-  --b2: rgba(148,163,184,.22);
-  --blue: #3B6BF5;
-  --orange: #F59E0B;
-  --green: #10B981;
-  --red: #F43F5E;
-  --purple: #8B5CF6;
-  --teal: #14B8A6;
-  --t1: #F8FAFC;
-  --t2: #94A3B8;
-  --t3: #64748B;
-  --t4: #334155;
-  --fd: "Plus Jakarta Sans", system-ui, sans-serif;
-  --fb: "Inter", system-ui, sans-serif;
+  --bg: #0c0a1d;
+  --s1: #0f0d27;
+  --s2: #141231;
+  --s3: #1b1840;
+  --s4: #211e47;
+  --b1: #211e47;
+  --b2: #2a2658;
+  --blue: #6c92ff;
+  --orange: #ff9330;
+  --green: #46d9a4;
+  --red: #ff7482;
+  --purple: #a58bff;
+  --teal: #46d9a4;
+  --t1: #eceafb;
+  --t2: #a09cc9;
+  --t3: #7773a8;
+  --t4: #2a2658;
+  --fd: 'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif;
+  --fb: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --fm: "JetBrains Mono", ui-monospace, monospace;
 
-  --background: #070A12;
-  --foreground: #F8FAFC;
-  --card: #161F30;
-  --card-foreground: #F8FAFC;
-  --popover: #1C2639;
-  --popover-foreground: #F8FAFC;
-  --primary: #3B6BF5;
-  --primary-foreground: #FFFFFF;
-  --secondary: #1C2639;
-  --secondary-foreground: #F8FAFC;
-  --muted: #111827;
-  --muted-foreground: #94A3B8;
-  --accent: #F59E0B;
-  --accent-foreground: #0B0F1A;
-  --destructive: #F43F5E;
-  --destructive-foreground: #FFFFFF;
-  --border: rgba(148,163,184,.15);
-  --input: rgba(148,163,184,.18);
-  --ring: rgba(245,158,11,.35);
+  --background: #0c0a1d;
+  --foreground: #eceafb;
+  --card: #141231;
+  --card-foreground: #eceafb;
+  --popover: #1b1840;
+  --popover-foreground: #eceafb;
+  --primary: #ff9330;
+  --primary-foreground: #1c1000;
+  --secondary: #1b1840;
+  --secondary-foreground: #eceafb;
+  --muted: #0f0d27;
+  --muted-foreground: #a09cc9;
+  --accent: #6c92ff;
+  --accent-foreground: #0c0a1d;
+  --destructive: #ff7482;
+  --destructive-foreground: #2a0710;
+  --border: #211e47;
+  --input: #2a2658;
+  --ring: rgba(255,147,48,.4);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.984 0.003 247.858);
-  --sidebar-foreground: oklch(0.129 0.042 264.695);
-  --sidebar-primary: oklch(0.208 0.042 265.755);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.968 0.007 247.896);
-  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
-  --sidebar-border: oklch(0.929 0.013 255.508);
-  --sidebar-ring: oklch(0.704 0.04 256.788);
+  --sidebar: #141231;
+  --sidebar-foreground: #eceafb;
+  --sidebar-primary: #ff9330;
+  --sidebar-primary-foreground: #1c1000;
+  --sidebar-accent: #1b1840;
+  --sidebar-accent-foreground: #eceafb;
+  --sidebar-border: #211e47;
+  --sidebar-ring: #ff9330;
 }
 
 .dark {
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
+  --background: #0c0a1d;
+  --foreground: #eceafb;
+  --card: #141231;
+  --card-foreground: #eceafb;
+  --popover: #1b1840;
+  --popover-foreground: #eceafb;
+  --primary: #ff9330;
+  --primary-foreground: #1c1000;
+  --secondary: #1b1840;
+  --secondary-foreground: #eceafb;
+  --muted: #0f0d27;
+  --muted-foreground: #a09cc9;
+  --accent: #6c92ff;
+  --accent-foreground: #0c0a1d;
+  --destructive: #ff7482;
+  --destructive-foreground: #2a0710;
+  --border: #211e47;
+  --input: #2a2658;
+  --ring: #ff9330;
+  --chart-1: #ff9330;
+  --chart-2: #46d9a4;
+  --chart-3: #6c92ff;
+  --chart-4: #ffc65c;
+  --chart-5: #a58bff;
+  --sidebar: #141231;
+  --sidebar-foreground: #eceafb;
+  --sidebar-primary: #ff9330;
+  --sidebar-primary-foreground: #1c1000;
+  --sidebar-accent: #1b1840;
+  --sidebar-accent-foreground: #eceafb;
+  --sidebar-border: #211e47;
+  --sidebar-ring: #ff9330;
 }
 
 @layer base {
@@ -160,8 +160,8 @@
 
   body {
     background:
-      radial-gradient(1200px 600px at 10% -10%, rgba(59,107,245,.12), transparent 55%),
-      radial-gradient(900px 500px at 90% 10%, rgba(245,158,11,.06), transparent 50%),
+      radial-gradient(1200px 600px at 10% -10%, rgba(108,146,255,.12), transparent 55%),
+      radial-gradient(900px 500px at 90% 10%, rgba(255,147,48,.06), transparent 50%),
       var(--bg);
     color: var(--t1);
     font-family: var(--fb);

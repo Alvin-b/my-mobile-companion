@@ -1,8 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseEmployeePatch } from "./admin-api";
+import { parseEmployeePatch } from "./admin-api.ts";
 
-const profile = { employee_id: "0cf5f16a-6259-4819-8c69-6085418f2404", full_name: "John Kariuki", email: "john@example.com", role: "logistics_manager" };
+const profile = {
+  employee_id: "0cf5f16a-6259-4819-8c69-6085418f2404",
+  full_name: "John Kariuki",
+  email: "john@example.com",
+  role: "logistics_manager",
+};
 
 test("editing details without is_active is a profile update", () => {
   const result = parseEmployeePatch(profile);

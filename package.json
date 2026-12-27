@@ -118,6 +118,7 @@
     "directories": {
       "output": "release"
     },
+    "afterPack": "scripts/after-pack-icon.cjs",
     "files": [
       "electron/**/*",
       "public/desktop-shell.html",
@@ -143,7 +144,8 @@
         }
       ],
       "icon": "public/assets/dexcargo.ico",
-      "signAndEditExecutable": true
+      "signAndEditExecutable": true,
+      "signExecutable": false
     },
     "nsis": {
       "oneClick": false,

@@ -16,6 +16,15 @@ const PRODUCT_NAME = "DEXCARGO Desktop";
 // does not reliably inherit the installed exe/shortcut icon and can show
 // the default Electron icon in the taskbar.
 const APP_USER_MODEL_ID = "com.dexcargo.desktop";
+// Set the Windows identity at top level, before any window exists, so the
+// process AUMID is in place from the very first HWND. The installer stamps
+// this same ID on the shortcuts (WinShell::SetLnkAUMI); Windows then
+// resolves the taskbar button icon from the shortcut/exe instead of
+// falling back to the default Electron icon.
+app.setName(PRODUCT_NAME);
+if (process.platform === "win32") {
+  app.setAppUserModelId(APP_USER_MODEL_ID);
+}
 let mainWindow;
 let store;
 let realtimeClient;
@@ -31,6 +40,15 @@ function appIconPath() {
     return path.join(process.resourcesPath, "dexcargo.ico");
   }
   return path.join(app.getAppPath(), "public", "assets", "dexcargo.ico");
+}
+
+// Fallback artwork if the .ico cannot be decoded (e.g. nativeImage on some
+// Windows setups): the 1024x1024 PNG shipped alongside it.
+function appIconFallbackPath() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, "dex-logo.png");
+  }
+  return path.join(app.getAppPath(), "public", "assets", "dex-logo.png");
 }
 
 function safeUrl(value) {
@@ -458,7 +476,10 @@ async function createWindow() {
   if (process.platform === "win32") {
     try {
       const { nativeImage } = require("electron");
-      const iconImage = nativeImage.createFromPath(appIconPath());
+      let iconImage = nativeImage.createFromPath(appIconPath());
+      if (iconImage.isEmpty()) {
+        iconImage = nativeImage.createFromPath(appIconFallbackPath());
+      }
       if (!iconImage.isEmpty()) mainWindow.setIcon(iconImage);
     } catch (error) {
       console.warn("[desktop-icon] Could not set native window icon:", error);
@@ -531,13 +552,13 @@ async function createWindow() {
 }
 
 app.whenReady().then(async () => {
-  // Set the Windows AppUserModelId before creating any window so the
-  // taskbar button groups under (and shows the icon of) the installed
-  // DEXCARGO Desktop app instead of a generic Electron identity.
+  // Re-assert the Windows identity (also set at top level) before creating
+  // any window so the taskbar button groups under (and shows the icon of)
+  // the installed DEXCARGO Desktop app instead of a generic Electron identity.
+  app.setName(PRODUCT_NAME);
   if (process.platform === "win32") {
     app.setAppUserModelId(APP_USER_MODEL_ID);
   }
-  app.setName(PRODUCT_NAME);
   Menu.setApplicationMenu(null);
   const initSqlJs = require("sql.js");
   const wasmPath = app.isPackaged

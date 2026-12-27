@@ -136,6 +136,10 @@
       {
         "from": "public/assets/dexcargo.ico",
         "to": "dexcargo.ico"
+      },
+      {
+        "from": "public/assets/dex-logo.png",
+        "to": "dex-logo.png"
       }
     ],
     "win": {

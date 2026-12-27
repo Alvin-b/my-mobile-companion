@@ -451,6 +451,19 @@ async function createWindow() {
     },
   });
   installLovableBadgeGuard(mainWindow.webContents);
+  // Belt-and-braces for the taskbar icon: explicitly set the native window
+  // icon from the on-disk .ico as well (the BrowserWindow `icon` option
+  // above covers creation; this covers cases where Windows/Chromium
+  // resolves the taskbar button through the window handle).
+  if (process.platform === "win32") {
+    try {
+      const { nativeImage } = require("electron");
+      const iconImage = nativeImage.createFromPath(appIconPath());
+      if (!iconImage.isEmpty()) mainWindow.setIcon(iconImage);
+    } catch (error) {
+      console.warn("[desktop-icon] Could not set native window icon:", error);
+    }
+  }
   mainWindow.once("ready-to-show", () => mainWindow.show());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     const parsed = safeUrl(url);

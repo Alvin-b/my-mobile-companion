@@ -947,6 +947,7 @@ input.perm-switch:checked::after{left:19px}
 .page-reminders .package-actions button:not([class~="extra"]):not([data-package-details]){display:none}
 .follow-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
 .follow-bar>span{color:var(--muted);font-size:13px}
+.follow-bar .follow-source{color:var(--muted);font-size:12px;opacity:.85}
 .follow-search{margin-left:auto;width:270px}
 .follow-tabs{display:flex;flex-wrap:wrap;gap:6px}
 .follow-tabs button{padding:8px 14px;border:1px solid var(--line);border-radius:99px;background:transparent;color:var(--text);font-size:13px}

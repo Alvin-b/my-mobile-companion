@@ -1873,6 +1873,18 @@ if (!window.__dexDesktopLocationActionBound) {
 
 currentEmployee = function () {
   const userId = String(state.session?.user?.id || "");
+  // Always resolve from the signed-in session user. Prefer the employee row
+  // whose user_id/email matches the session over any cached state.employee,
+  // which can be stale (e.g. left over from a previous sign-in in this window)
+  // and would otherwise make assigned-package screens such as Overstayed and
+  // Reminders show 0 packages for the signed-in sales rep.
+  const sessionEmail = String(state.session?.user?.email || state.profile?.email || "").toLowerCase();
+  const bySession = (state.data?.employees || []).find((row) => {
+    const uid = String(row.user_id || row.userId || row.auth_user_id || "");
+    const mail = String(row.email || "").toLowerCase();
+    return (userId && uid && uid === userId) || (sessionEmail && mail && mail === sessionEmail);
+  });
+  if (bySession) return bySession;
   const employee =
     state.employee ||
     (state.data?.employees || []).find((row) => String(row.user_id || "") === userId);
@@ -2602,21 +2614,49 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
 
     // Overstayed packages and client reminders share one layout.
     const gone = x => packageIsReleased(x) || /^(collected|released)$/i.test(x.status || '');
-    const daysHere = x => { const t = new Date(x.cleared_at || x.arrived_at || x.registered_at || x.imported_at || x.created_at).getTime(); return t ? Math.floor((Date.now() - t) / 864e5) : 0; };
+    // Days waiting must be measured from when the package was registered/imported
+    // in the live cargo_packages data — NOT from cleared_at. Using cleared_at made
+    // a package that arrived weeks ago look newly arrived (often 0 days), which
+    // is why this screen looked like it was showing dummy/demo values.
+    const waitingSince = x => x.registered_at || x.imported_at || x.arrived_at || x.created_at || x.cleared_at || null;
+    const daysHere = x => { const t = new Date(waitingSince(x) || '').getTime(); return t ? Math.max(0, Math.floor((Date.now() - t) / 864e5)) : 0; };
+    const followDate = x => { const v = waitingSince(x); return v ? new Date(v).toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' }) : 'No date'; };
+    const followOwner = x => {
+        const staff = (state.data?.employees || []);
+        const owner = staff.find(e => String(e.id) === String(x.commission_employee_id || ''));
+        if (owner) return owner.full_name || owner.name || owner.email || '';
+        return String(x.sales_rep || x.assigned_to || x.registered_by || '').trim();
+    };
     const saved = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
     const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
     let limit = saved('dexStayDays', 14), filter = 'all', find = '';
     function followUp(kind) {
         const over = kind === 'overstayed', sent = saved('dexReminded', {});
-        const waiting = (state.data.packages || []).filter(x => !gone(x));
+        // Live rows only (state.data.packages is loaded from cargo_packages).
+        // Sales reps see their own assigned packages, matching the Packages page;
+        // everyone else sees all waiting packages. No sample/demo rows are ever added.
+        const allRows = state.data.packages || [];
+        const mineOnly = state.role === 'sales_rep';
+        const scoped = mineOnly ? allRows.filter(x => packageBelongsToEmployee(x, currentEmployee()) || myPackages().some(m => String(m.id) === String(x.id))) : allRows;
+        const waiting = scoped.filter(x => !gone(x));
         const rows = waiting.filter(x => over ? daysHere(x) >= limit : filter === 'all' || (packagePaymentStatus(x) === 'paid') === (filter === 'paid')).sort((a, b) => daysHere(b) - daysHere(a));
         const tabs = (over ? [[7, '7+ days'], [14, '14+ days'], [30, '30+ days']] : [['all', 'All waiting'], ['paid', 'Paid'], ['unpaid', 'Not fully paid']])
             .map(([v, label]) => `<button type="button" data-follow-tab="${v}" class="${(over ? limit : filter) === v ? 'active' : ''}">${label}</button>`).join('');
         const list = rows.map(x => {
-            const name = String(x.consignee || x.consignee_name || 'Customer'), pay = packagePaymentStatus(x), days = daysHere(x), last = sent[x.id];
-            return `<li><em>${esc(name.slice(0, 1).toUpperCase())}</em><div><b>${esc(name)}</b><small>${esc(x.phone || x.consignee_phone || 'No phone')}</small></div><div><b>${esc(x.tracking_number || x.id)}</b><small>${esc(x.warehouse_location || x.location || 'No location')}</small></div><div><b class="${days >= limit ? 'late' : ''}">${days} day${days === 1 ? '' : 's'}</b><small>${last ? 'Reminded ' + esc(new Date(last).toLocaleDateString('en-KE')) : 'Not reminded here'}</small></div><span class="badge ${esc(pay.replace(/_/g, '-'))}">${esc(pay.replace(/_/g, ' '))}</span><button type="button" class="primary" data-remind="${esc(x.id)}">Remind</button></li>`;
+            const name = String(x.consignee || x.consignee_name || 'Unassigned customer'), pay = packagePaymentStatus(x), days = daysHere(x), last = sent[x.id];
+            const phone = x.phone || x.consignee_phone || '';
+            const location = x.location || x.warehouse_location || '—';
+            const category = String(x.cargo_category || 'general');
+            const owner = followOwner(x);
+            const value = packagePrice(x);
+            const meta = [category, owner ? `Staff: ${owner}` : '', value && value !== '—' ? value.replace(/<br\s*\/?>/gi, ' · ') : ''].filter(Boolean).join(' · ');
+            return `<li><em>${esc(name.slice(0, 1).toUpperCase())}</em><div><b>${esc(name)}</b><small>${phone ? esc(phone) : 'No phone on record'}${meta ? ' · ' + esc(meta) : ''}</small></div><div><b>${esc(x.tracking_number || x.id)}</b><small>${esc(location)}</small></div><div><b class="${days >= limit ? 'late' : ''}">${days} day${days === 1 ? '' : 's'} waiting</b><small>Since ${esc(followDate(x))} · ${last ? 'Reminded ' + esc(new Date(last).toLocaleDateString('en-KE')) : 'Not reminded yet'}</small></div><span class="badge ${esc(pay.replace(/_/g, '-'))}">${esc(pay.replace(/_/g, ' '))}</span><button type="button" class="primary" data-remind="${esc(x.id)}">Remind</button></li>`;
         }).join('');
-        return `<div class="follow" data-kind="${kind}"><div class="follow-bar"><div class="follow-tabs">${tabs}</div><span>${rows.length} package${rows.length === 1 ? '' : 's'}</span><input type="search" class="follow-search" placeholder="Search name, phone or tracking" value="${esc(find)}"></div><section class="panel"><ul class="follow-list">${list || '<li class="none">Nothing to follow up here.</li>'}</ul></section></div>`;
+        const empty = over
+            ? `No live packages have been waiting ${limit}+ days${mineOnly ? ' among your assigned packages' : ''}. Packages appear here automatically from the live Packages list once they pass ${limit} days since registration.`
+            : `No live waiting packages to follow up${mineOnly ? ' among your assigned packages' : ''}.`;
+        const sourceNote = `${allRows.length} live package${allRows.length === 1 ? '' : 's'} loaded · ${waiting.length} still waiting${mineOnly ? ' (your assigned packages)' : ''} · days counted since registration`;
+        return `<div class="follow" data-kind="${kind}"><div class="follow-bar"><div class="follow-tabs">${tabs}</div><span>${rows.length} package${rows.length === 1 ? '' : 's'}</span><span class="follow-source">${esc(sourceNote)}</span><input type="search" class="follow-search" placeholder="Search name, phone or tracking" value="${esc(find)}"></div><section class="panel"><ul class="follow-list">${list || `<li class="none">${esc(empty)}</li>`}</ul></section></div>`;
     }
     function remind(pkg, over) {
         const name = pkg.consignee || pkg.consignee_name || 'Customer', ref = pkg.tracking_number || pkg.id, days = daysHere(pkg);

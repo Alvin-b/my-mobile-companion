@@ -11,11 +11,27 @@ const DEFAULT_API_BASE = "https://project--5e9b81ad-6c63-4331-af7a-01008019e17f.
 const LIVE_UI_URL = "https://swift-creation-app.lovable.app/";
 const LIVE_UI_ORIGIN = new URL(LIVE_UI_URL).origin;
 const PRODUCT_NAME = "DEXCARGO Desktop";
+// Must match electron-builder appId in package.json. Windows groups the
+// taskbar button by AppUserModelId; without an explicit ID the running app
+// does not reliably inherit the installed exe/shortcut icon and can show
+// the default Electron icon in the taskbar.
+const APP_USER_MODEL_ID = "com.dexcargo.desktop";
 let mainWindow;
 let store;
 let realtimeClient;
 let realtimeChannel;
 let allowedApiBase = process.env.DEX_API_BASE_URL || DEFAULT_API_BASE;
+
+// In packaged builds, resolve the icon from resources/dexcargo.ico (shipped
+// via extraResources) rather than inside app.asar. The BrowserWindow `icon`
+// option is loaded by Windows/Chromium directly from disk, and an
+// app.asar-internal path is not a reliable real filesystem path for it.
+function appIconPath() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, "dexcargo.ico");
+  }
+  return path.join(app.getAppPath(), "public", "assets", "dexcargo.ico");
+}
 
 function safeUrl(value) {
   try {
@@ -420,7 +436,7 @@ async function createWindow() {
     height,
     minWidth,
     minHeight,
-    icon: path.join(app.getAppPath(), "public", "assets", "dexcargo.ico"),
+    icon: appIconPath(),
     title: PRODUCT_NAME,
     titleBarStyle: "hidden",
     titleBarOverlay: { color: "#07131d", symbolColor: "#dce8f2", height: 36 },
@@ -502,6 +518,13 @@ async function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  // Set the Windows AppUserModelId before creating any window so the
+  // taskbar button groups under (and shows the icon of) the installed
+  // DEXCARGO Desktop app instead of a generic Electron identity.
+  if (process.platform === "win32") {
+    app.setAppUserModelId(APP_USER_MODEL_ID);
+  }
+  app.setName(PRODUCT_NAME);
   Menu.setApplicationMenu(null);
   const initSqlJs = require("sql.js");
   const wasmPath = app.isPackaged

@@ -132,6 +132,10 @@
       {
         "from": "node_modules/sql.js/dist/sql-wasm.wasm",
         "to": "sql-wasm.wasm"
+      },
+      {
+        "from": "public/assets/dexcargo.ico",
+        "to": "dexcargo.ico"
       }
     ],
     "win": {

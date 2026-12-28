@@ -345,6 +345,21 @@ tbody tr:last-child td{border-bottom:0}
 .commission-export{border-bottom:1px solid var(--line-soft)}
 .commission-filter-bar label{min-width:150px;flex:1}
 .commission-export input{min-width:170px}
+.period-filter{position:relative;flex:none}
+.period-filter-btn{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:7px 12px;border:1px solid var(--line);border-radius:99px;background:var(--surface);color:var(--text);font-size:13px;font-weight:600;cursor:pointer}
+.period-filter-btn:hover{border-color:var(--orange)}
+.period-filter-btn svg{width:15px;height:15px;flex:none}
+.period-filter-btn[aria-expanded="true"]{border-color:var(--orange);background:var(--sunk)}
+.period-popover{position:absolute;top:calc(100% + 8px);right:0;z-index:60;width:min(260px,86vw);display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--line-soft);border-radius:var(--r-lg);background:var(--surface);box-shadow:0 18px 40px #07061433}
+.period-popover[hidden]{display:none}
+.period-pop-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.period-pop-head b{font-size:13px}
+.period-pop-head span{color:var(--orange);font-weight:700;font-size:13px}
+.period-popover label{min-width:0}
+.period-pop-actions{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.period-reset{border:0;background:transparent;color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;padding:6px 2px}
+.period-reset:hover{color:var(--text)}
+.period-apply{padding:8px 16px;border-radius:99px}
 
 /* ---------- Login ---------- */
 .login{min-height:100vh;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(380px,.9fr);background:var(--bg)}
@@ -864,7 +879,7 @@ td{padding-top:9px;padding-bottom:9px}
 /* ---------- Overview dashboard ---------- */
 .page-overview .content{display:block}
 .ov{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
-.ov-period-controls{grid-column:1/-1;margin:0}
+.ov-period-controls{grid-column:1/-1;margin:0;justify-self:end}
 .ov-card{min-width:0;margin:0;padding:18px 20px;text-align:left;color:var(--text);background:var(--surface);border:1px solid var(--line-soft);border-radius:20px}
 .ov-card small{color:var(--muted);font-size:13px}
 .ov-card>strong{display:block;font:700 30px/1.2 var(--display);margin:6px 0}
@@ -919,7 +934,7 @@ input.perm-switch:checked::after{left:19px}
 .ov-staff{margin-top:2px}
 .ov-staff .ov-wide{grid-column:1/-1}
 .ov-staff .ov-latest ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));column-gap:28px}
-.page-overview .commission-filter-bar{display:flex;gap:10px;margin-bottom:12px}
+.page-overview .commission-filter-bar{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin:0 0 12px;padding:0;border:0;background:transparent}.page-overview .commission-filter-bar label{min-width:0;flex:none}
 .page-my_commissions .commission-filter-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end;margin-bottom:12px;padding:12px 14px;background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--r-lg)}
 .page-my_commissions .metric{padding:12px 16px}
 .page-my_commissions .table-wrap{overflow:visible}

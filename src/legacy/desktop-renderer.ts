@@ -1017,23 +1017,118 @@ packageState = function (pkg) {
   return status(labels[packagePaymentStatus(pkg)]);
 };
 
-function commissionDateMatches(value, period, selected) {
+const dexMonthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function dexMonthKey(value) {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.valueOf())) return null;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+function dexCurrentMonthKey() {
+  return dexMonthKey(new Date());
+}
+function dexMonthSelection(value) {
+  const s = String(value || "");
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(s) ? s : dexCurrentMonthKey();
+}
+function dexYearSelection(value) {
+  const y = Number(value);
+  return Number.isInteger(y) && y >= 2000 && y <= 2100 ? String(y) : String(new Date().getFullYear());
+}
+function dexPeriodLabel(period, selected) {
+  if (period === "year") return dexYearSelection(selected);
+  const s = dexMonthSelection(selected);
+  return `${s.slice(0, 4)} ${dexMonthNames[Number(s.slice(5, 7)) - 1]}`;
+}
+function dexDateInPeriod(value, period, selected) {
   if (!value) return false;
-  const dateValue = new Date(value);
-  if (Number.isNaN(dateValue.valueOf())) return false;
-  if (period === "year") return dateValue.getFullYear() === Number(selected);
-  return dateValue.toISOString().slice(0, 7) === selected;
+  const d = new Date(value);
+  if (Number.isNaN(d.valueOf())) return false;
+  return period === "year" ? String(d.getFullYear()) === dexYearSelection(selected) : dexMonthKey(d) === dexMonthSelection(selected);
+}
+function commissionDateMatches(value, period, selected) {
+  return dexDateInPeriod(value, period, selected);
 }
 
 function commissionPeriodControls(scope, period, selected) {
-  const year = period === "year";
-  const currentYear = new Date().getFullYear();
-  const value = selected || (year ? String(currentYear) : new Date().toISOString().slice(0, 7));
-  return `<label>Analysis period<select onchange="state.${scope}Period=this.value;render()"><option value="month" ${year ? "" : "selected"}>Monthly</option><option value="year" ${year ? "selected" : ""}>Yearly</option></select></label>${
-    year
-      ? `<label>Year<input type="number" min="2000" max="2100" value="${esc(value)}" onchange="state.${scope}Year=this.value;render()"></label>`
-      : `<label>Month<input type="month" value="${esc(value)}" onchange="state.${scope}Month=this.value;render()"></label>`
-  }`;
+  const isYear = period === "year";
+  const selYear = isYear ? dexYearSelection(selected) : dexMonthSelection(selected).slice(0, 4);
+  const selMonth = isYear ? "" : dexMonthSelection(selected).slice(5, 7);
+  const label = dexPeriodLabel(period, selected);
+  const nowYear = new Date().getFullYear();
+  const firstYear = Math.min(nowYear - 6, Number(selYear));
+  const lastYear = Math.max(nowYear + 1, Number(selYear));
+  const yearOptions = Array.from({ length: lastYear - firstYear + 1 }, (_, i) => firstYear + i)
+    .map((y) => `<option value="${y}" ${String(y) === String(selYear) ? "selected" : ""}>${y}</option>`)
+    .join("");
+  const monthOptions =
+    `<option value="year" ${isYear ? "selected" : ""}>Full year</option>` +
+    dexMonthNames
+      .map((name, i) => {
+        const v = String(i + 1).padStart(2, "0");
+        return `<option value="${v}" ${v === selMonth ? "selected" : ""}>${name}</option>`;
+      })
+      .join("");
+  return `<div class="period-filter" data-period-scope="${esc(scope)}"><button type="button" class="period-filter-btn" data-period-toggle onclick="togglePeriodFilter(this)" aria-haspopup="dialog" aria-expanded="false" title="Filter by year and month" aria-label="Filter period: ${esc(label)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>${esc(label)}</span></button><div class="period-popover" hidden role="dialog" aria-label="Filter by year and month"><div class="period-pop-head"><b>Filter period</b><span data-period-preview>${esc(label)}</span></div><label>Year<select data-period-year onchange="updatePeriodPreview(this)">${yearOptions}</select></label><label>Month<select data-period-month onchange="updatePeriodPreview(this)">${monthOptions}</select></label><div class="period-pop-actions"><button type="button" class="period-reset" onclick="resetPeriodFilter('${esc(scope)}')">Current month</button><button type="button" class="primary period-apply" onclick="applyPeriodFilter('${esc(scope)}',this)">Apply</button></div></div></div>`;
+}
+
+function updatePeriodPreview(selectEl) {
+  const pop = selectEl.closest(".period-popover");
+  const preview = pop?.querySelector("[data-period-preview]");
+  if (!preview) return;
+  const year = pop.querySelector("[data-period-year]")?.value;
+  const month = pop.querySelector("[data-period-month]")?.value || "";
+  preview.textContent = !month || month === "year" ? String(year) : `${year} ${dexMonthNames[Number(month) - 1]}`;
+}
+function togglePeriodFilter(btn) {
+  const pop = btn.closest(".period-filter")?.querySelector(".period-popover");
+  if (!pop) return;
+  const opening = pop.hidden;
+  document.querySelectorAll(".period-popover").forEach((p) => {
+    p.hidden = true;
+    p.closest(".period-filter")?.querySelector("[data-period-toggle]")?.setAttribute("aria-expanded", "false");
+  });
+  if (opening) {
+    pop.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    pop.querySelector("[data-period-year]")?.focus();
+  }
+}
+function applyPeriodFilter(scope, btn) {
+  const pop = btn.closest(".period-popover");
+  const year = dexYearSelection(pop?.querySelector("[data-period-year]")?.value);
+  const month = pop?.querySelector("[data-period-month]")?.value || "";
+  if (!month || month === "year") {
+    state[`${scope}Period`] = "year";
+    state[`${scope}Year`] = year;
+  } else {
+    state[`${scope}Period`] = "month";
+    state[`${scope}Year`] = year;
+    state[`${scope}Month`] = `${year}-${month}`;
+  }
+  render();
+  if (typeof loadCommissionReport === "function") loadCommissionReport(scope);
+}
+function resetPeriodFilter(scope) {
+  const now = new Date();
+  state[`${scope}Period`] = "month";
+  state[`${scope}Year`] = String(now.getFullYear());
+  state[`${scope}Month`] = dexCurrentMonthKey();
+  render();
+  if (typeof loadCommissionReport === "function") loadCommissionReport(scope);
+}
+if (!window.__dexPeriodFilterBound) {
+  window.__dexPeriodFilterBound = true;
+  const closePeriodPopovers = () =>
+    document.querySelectorAll(".period-popover").forEach((p) => {
+      p.hidden = true;
+      p.closest(".period-filter")?.querySelector("[data-period-toggle]")?.setAttribute("aria-expanded", "false");
+    });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".period-filter")) closePeriodPopovers();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closePeriodPopovers();
+  });
 }
 
 function commissionDateForRow(row) {
@@ -1076,11 +1171,8 @@ function customerCount(packages) {
 function dashboardCommissionOverview() {
   const isAdmin = String(state.role || "").toLowerCase() === "admin";
   const staff = eligibleCommissionStaff();
-  const period = state.dashboardPeriod || "month";
-  const selected =
-    period === "year"
-      ? String(state.dashboardYear || new Date().getFullYear())
-      : String(state.dashboardMonth || new Date().toISOString().slice(0, 7));
+  const period = state.dashboardPeriod === "year" ? "year" : "month";
+  const selected = period === "year" ? dexYearSelection(state.dashboardYear) : dexMonthSelection(state.dashboardMonth);
   const allChoice = isAdmin && (state.dashboardEmployeeId || "all") === "all";
   let people = isAdmin ? staff : [currentEmployee()].filter(Boolean);
   if (isAdmin && !allChoice)
@@ -1093,7 +1185,7 @@ function dashboardCommissionOverview() {
       0,
     );
     const salesTotal = packageRows.reduce((sum, pkg) => sum + packageValue(pkg), 0);
-    return `<article class="panel employee-overview-card"><div class="panel-head"><div><h2>${esc(employee.full_name || employee.name || employee.email || "Staff member")}</h2><p>${esc(roleLabel(employee.role || ""))} · ${esc(period === "year" ? selected : new Date(`${selected}-01T00:00:00`).toLocaleDateString("en", { month: "long", year: "numeric" }))}</p></div></div><div class="employee-overview-metrics"><div><small>Commission</small><b>${money(commissionTotal)}</b></div><div><small>Total sold</small><b>${money(salesTotal)}</b></div><div><small>Customers</small><b>${customerCount(packageRows)}</b></div></div></article>`;
+    return `<article class="panel employee-overview-card"><div class="panel-head"><div><h2>${esc(employee.full_name || employee.name || employee.email || "Staff member")}</h2><p>${esc(roleLabel(employee.role || ""))} · ${esc(dexPeriodLabel(period, selected))}</p></div></div><div class="employee-overview-metrics"><div><small>Commission</small><b>${money(commissionTotal)}</b></div><div><small>Total sold</small><b>${money(salesTotal)}</b></div><div><small>Customers</small><b>${customerCount(packageRows)}</b></div></div></article>`;
   });
   const aggregatePackages = people.flatMap((employee) =>
     packagesForDashboardEmployee(employee, period, selected),
@@ -1123,7 +1215,7 @@ function dashboardCommissionOverview() {
         `<option value="${esc(employee.id)}" ${String(state.dashboardEmployeeId || "all") === String(employee.id) ? "selected" : ""}>${esc(employee.full_name || employee.email || employee.id)}</option>`,
     )
     .join("");
-  return `<section class="role-banner compact"><div><span>${esc(roleLabel(state.role || ""))} · COMMISSION OVERVIEW</span><h2>Commission and sales analysis</h2><p>View your performance ${period === "year" ? "for the selected year" : "for the selected month"}; administrators can select a staff member or compare everyone.</p></div></section><section class="commission-filter-bar">${commissionPeriodControls("dashboard", period, selected)}${isAdmin ? `<label>Staff member<select onchange="state.dashboardEmployeeId=this.value;render()"><option value="all" ${allChoice ? "selected" : ""}>All staff</option>${employeeOptions}</select></label>` : ""}</section><section class="metrics">${metric("Commission", money(totalCommission), period === "year" ? `Year ${selected}` : selected, "blue")}${metric("Total sold", money(totalSales), "Assigned package sales", "green")}${metric("Customers", uniqueCustomers, "Distinct linked customers", "amber")}</section><section class="employee-overview-grid">${cards.join("") || `<section class="panel empty">No commission-eligible staff records are available for this account.</section>`}</section>`;
+  return `<section class="role-banner compact"><div><span>${esc(roleLabel(state.role || ""))} · COMMISSION OVERVIEW</span><h2>Commission and sales analysis</h2><p>View your performance for ${esc(dexPeriodLabel(period, selected))}; administrators can select a staff member or compare everyone.</p></div></section><section class="commission-filter-bar">${commissionPeriodControls("dashboard", period, selected)}${isAdmin ? `<label>Staff member<select onchange="state.dashboardEmployeeId=this.value;render()"><option value="all" ${allChoice ? "selected" : ""}>All staff</option>${employeeOptions}</select></label>` : ""}</section><section class="metrics">${metric("Commission", money(totalCommission), dexPeriodLabel(period, selected), "blue")}${metric("Total sold", money(totalSales), "Assigned package sales", "green")}${metric("Customers", uniqueCustomers, "Distinct linked customers", "amber")}</section><section class="employee-overview-grid">${cards.join("") || `<section class="panel empty">No commission-eligible staff records are available for this account.</section>`}</section>`;
 }
 
 overview = function () {
@@ -1613,11 +1705,8 @@ commissions = function () {
   const isAdmin = String(state.role || "").toLowerCase() === "admin";
   const staff = eligibleCommissionStaff();
   const ownEmployee = currentEmployee();
-  const period = state.commissionPeriod || "month";
-  const selectedPeriod =
-    period === "year"
-      ? String(state.commissionYear || new Date().getFullYear())
-      : String(state.commissionMonth || new Date().toISOString().slice(0, 7));
+  const period = state.commissionPeriod === "year" ? "year" : "month";
+  const selectedPeriod = period === "year" ? dexYearSelection(state.commissionYear) : dexMonthSelection(state.commissionMonth);
   const employeeFilter = isAdmin
     ? state.commissionEmployeeId || "all"
     : String(ownEmployee?.id || "self");
@@ -1687,7 +1776,7 @@ commissions = function () {
     })
     .join("");
   window.__dexCurrentCommissionRows = rows;
-  return `<section class="role-banner compact"><div><span>${isAdmin ? "ADMIN ONLY" : "STAFF COMMISSION VIEW"} · COMMISSIONS</span><h2>${isAdmin ? "Commission ledger" : "My commissions"}</h2><p>${isAdmin ? "Filter by staff, period, and status; totals update with the selected filters." : "Your commission history and newly attributed packages appear here. Commission becomes payable after full payment."}</p></div></section><section class="commission-filter-bar">${commissionPeriodControls("commission", period, selectedPeriod)}${isAdmin ? `<label>Staff member<select onchange="state.commissionEmployeeId=this.value;render()"><option value="all" ${employeeFilter === "all" ? "selected" : ""}>All staff</option>${employeeOptions}</select></label>` : ""}<label>Commission status<select onchange="state.commissionStatus=this.value;render()"><option value="all" ${statusFilter === "all" ? "" : "selected"}>All statuses</option><option value="pending" ${statusFilter === "pending" ? "selected" : ""}>Pending</option><option value="approved" ${statusFilter === "approved" ? "selected" : ""}>Approved</option><option value="paid" ${statusFilter === "paid" ? "selected" : ""}>Paid</option></select></label><button class="primary" id="export-commission-pdf">Export current view</button></section><section class="metrics commission-metrics">${metric("Filtered commission", money(total), period === "year" ? `Year ${selectedPeriod}` : selectedPeriod, "blue")}${metric("Paid", money(paid), "Selected staff and period", "green")}${metric("Outstanding", money(outstanding), "Pending / approved", "amber")}${isAdmin ? metric("All-staff total", money(overall), "Before staff filter", "red") : ""}</section><section class="panel"><div class="panel-head"><div><h2>${isAdmin && employeeFilter === "all" ? "Commission records by employee" : "Commission records"}</h2><p>${rows.length} record${rows.length === 1 ? "" : "s"} · ${esc(selectedPeriod)}</p></div></div><div class="table-wrap"><table><thead><tr><th>Reference</th><th>Employee</th><th>Gross value</th><th>Rate</th><th>Commission</th><th>Status</th><th>Action</th></tr></thead><tbody>${commissionRows || `<tr><td colspan="7" class="empty">No commission records match this staff member and period.</td></tr>`}</tbody></table></div></section><section class="panel"><div class="panel-head"><div><h2>Attributed packages awaiting full payment</h2><p>Staff links appear immediately here; unpaid/part-paid package sales are not counted as payable commissions yet.</p></div><span class="count">${assignedPackages.length} packages</span></div><div class="table-wrap"><table><thead><tr><th>Tracking</th><th>Staff</th><th>Package value</th><th>Payment status</th><th colspan="3">Commission state</th></tr></thead><tbody>${pendingAttributionRows || `<tr><td colspan="7" class="empty">No attributed packages are waiting for payment.</td></tr>`}</tbody></table></div></section>`;
+  return `<section class="role-banner compact"><div><span>${isAdmin ? "ADMIN ONLY" : "STAFF COMMISSION VIEW"} · COMMISSIONS</span><h2>${isAdmin ? "Commission ledger" : "My commissions"}</h2><p>${isAdmin ? "Filter by staff, period, and status; totals update with the selected filters." : "Your commission history and newly attributed packages appear here. Commission becomes payable after full payment."}</p></div></section><section class="commission-filter-bar">${commissionPeriodControls("commission", period, selectedPeriod)}${isAdmin ? `<label>Staff member<select onchange="state.commissionEmployeeId=this.value;render()"><option value="all" ${employeeFilter === "all" ? "selected" : ""}>All staff</option>${employeeOptions}</select></label>` : ""}<label>Commission status<select onchange="state.commissionStatus=this.value;render()"><option value="all" ${statusFilter === "all" ? "" : "selected"}>All statuses</option><option value="pending" ${statusFilter === "pending" ? "selected" : ""}>Pending</option><option value="approved" ${statusFilter === "approved" ? "selected" : ""}>Approved</option><option value="paid" ${statusFilter === "paid" ? "selected" : ""}>Paid</option></select></label><button class="primary" id="export-commission-pdf">Export current view</button></section><section class="metrics commission-metrics">${metric("Filtered commission", money(total), dexPeriodLabel(period, selectedPeriod), "blue")}${metric("Paid", money(paid), "Selected staff and period", "green")}${metric("Outstanding", money(outstanding), "Pending / approved", "amber")}${isAdmin ? metric("All-staff total", money(overall), "Before staff filter", "red") : ""}</section><section class="panel"><div class="panel-head"><div><h2>${isAdmin && employeeFilter === "all" ? "Commission records by employee" : "Commission records"}</h2><p>${rows.length} record${rows.length === 1 ? "" : "s"} · ${esc(selectedPeriod)}</p></div></div><div class="table-wrap"><table><thead><tr><th>Reference</th><th>Employee</th><th>Gross value</th><th>Rate</th><th>Commission</th><th>Status</th><th>Action</th></tr></thead><tbody>${commissionRows || `<tr><td colspan="7" class="empty">No commission records match this staff member and period.</td></tr>`}</tbody></table></div></section><section class="panel"><div class="panel-head"><div><h2>Attributed packages awaiting full payment</h2><p>Staff links appear immediately here; unpaid/part-paid package sales are not counted as payable commissions yet.</p></div><span class="count">${assignedPackages.length} packages</span></div><div class="table-wrap"><table><thead><tr><th>Tracking</th><th>Staff</th><th>Package value</th><th>Payment status</th><th colspan="3">Commission state</th></tr></thead><tbody>${pendingAttributionRows || `<tr><td colspan="7" class="empty">No attributed packages are waiting for payment.</td></tr>`}</tbody></table></div></section>`;
 };
 
 exportMonthlyCommissions = async function () {
@@ -1699,10 +1788,8 @@ exportMonthlyCommissions = async function () {
       (character) =>
         ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character],
     );
-  const label =
-    state.commissionPeriod === "year"
-      ? String(state.commissionYear || new Date().getFullYear())
-      : String(state.commissionMonth || new Date().toISOString().slice(0, 7));
+  const exportPeriod = state.commissionPeriod === "year" ? "year" : "month";
+  const label = dexPeriodLabel(exportPeriod, exportPeriod === "year" ? dexYearSelection(state.commissionYear) : dexMonthSelection(state.commissionMonth));
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{font:13px Arial,sans-serif;color:#12202b;padding:24px}h1{margin:0 0 4px;color:#154b75}.sub{color:#587083;margin-bottom:20px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid #d7e0e8}th{background:#eaf2f8;font-weight:700}.total{font-weight:bold;text-align:right;margin-top:16px}</style></head><body><h1>DEX Logistics · Commissions</h1><div class="sub">${state.commissionPeriod === "year" ? "Yearly" : "Monthly"} report · ${escapeHtml(label)} · ${rows.length} commission records</div><table><thead><tr><th>Employee</th><th>Package / reference</th><th>Gross value</th><th>Rate</th><th>Commission</th><th>Status</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${escapeHtml(staff.find((employee) => String(employee.id) === String(row.employee_id))?.full_name || row.employee_id)}</td><td>${escapeHtml(row.reference || row.order_id || row.cargo_package_id || "—")}</td><td>${money(row.gross_profit || 0)}</td><td>${Number(row.rate ?? row.percentage ?? 0)}%</td><td>${money(row.amount ?? row.commission_amount ?? 0)}</td><td>${escapeHtml(row.status || "pending")}</td></tr>`).join("") || `<tr><td colspan="6">No commission records for this selection.</td></tr>`}</tbody></table><div class="total">Total commissions: ${money(rows.reduce((sum, row) => sum + Number(row.amount ?? row.commission_amount ?? 0), 0))}</div></body></html>`;
   try {
     const result = await window.dexAdmin.savePdf({
@@ -1921,11 +2008,8 @@ eligibleCommissionStaff = function () {
 
 function loadCommissionReport(scope) {
   if (String(state.role || "").toLowerCase() !== "admin") return;
-  const period = state[`${scope}Period`] || "month";
-  const selected =
-    period === "year"
-      ? String(state[`${scope}Year`] || new Date().getFullYear())
-      : String(state[`${scope}Month`] || new Date().toISOString().slice(0, 7));
+  const period = state[`${scope}Period`] === "year" ? "year" : "month";
+  const selected = period === "year" ? dexYearSelection(state[`${scope}Year`]) : dexMonthSelection(state[`${scope}Month`]);
   const key = `${scope}:${period}:${selected}`;
   if (state.commissionReportLoaded === key || state.commissionReportRequest === key) return;
   state.commissionReportRequest = key;
@@ -1948,18 +2032,8 @@ function loadCommissionReport(scope) {
     });
 }
 
-commissionPeriodControls = function (scope, period, selected) {
-  const isYear = period === "year";
-  const value =
-    selected || (isYear ? String(new Date().getFullYear()) : new Date().toISOString().slice(0, 7));
-  const loadCall =
-    scope === "commission" || scope === "dashboard" ? `loadCommissionReport('${scope}')` : "";
-  return `<label>Analysis period<select onchange="state.${scope}Period=this.value;render();${loadCall}"><option value="month" ${isYear ? "" : "selected"}>Monthly</option><option value="year" ${isYear ? "selected" : ""}>Yearly</option></select></label>${
-    isYear
-      ? `<label>Year<input type="number" min="2000" max="2100" value="${esc(value)}" onchange="state.${scope}Year=this.value;render();${loadCall}"></label>`
-      : `<label>Month<input type="month" value="${esc(value)}" onchange="state.${scope}Month=this.value;render();${loadCall}"></label>`
-  }`;
-};
+// The compact Year -> Month filter above is the single commissionPeriodControls
+// definition; applying it re-renders and reloads the commission report.
 
 const renderBeforeCommissionReportLoader = render;
 render = function () {
@@ -2356,48 +2430,44 @@ function dexAdminOperationsOverview() {
   const packageSummary = summary.packages || {};
   const revenueSummary = summary.revenue || {};
   const now = new Date();
-  // Month/year selection (roadmap): defaults to the current month, persisted
-  // on state so re-renders keep the chosen period. Totals in the header tiles
-  // stay all-time; the period tiles/flow below reflect the selected month.
+  // Compact Year -> Month filter (funnel icon): defaults to the current month,
+  // persisted on state so re-renders keep the chosen period. The period tiles
+  // and flow below reflect the selection; only the explicitly labelled
+  // company total stays all-time.
   const period = state.dashboardPeriod === "year" ? "year" : "month";
-  const selected = period === "year"
-    ? String(state.dashboardYear || now.getFullYear())
-    : String(state.dashboardMonth || now.toISOString().slice(0, 7));
+  const selected = period === "year" ? dexYearSelection(state.dashboardYear) : dexMonthSelection(state.dashboardMonth);
   const monthKey = selected;
-  const periodLabel = period === "year" ? selected : new Date(`${selected}-01T00:00:00`).toLocaleDateString("en-KE", { month: "long", year: "numeric" });
+  const periodLabel = dexPeriodLabel(period, selected);
   const amount = (pkg) => typeof packageValue === "function" ? Number(packageValue(pkg) || 0) : Number(pkg?.cost ?? pkg?.total_price_kes ?? 0);
   const paid = (pkg) => typeof packagePaymentStatus === "function"
     ? packagePaymentStatus(pkg) === "paid" || (typeof packageIsReleased === "function" && packageIsReleased(pkg))
     : ["paid", "cleared", "collected", "released"].includes(String(pkg?.payment_status || pkg?.status || "").toLowerCase());
-  const inPeriod = (value) => {
-    if (!value) return false;
-    const date = new Date(value);
-    if (Number.isNaN(date.valueOf())) return false;
-    return period === "year" ? String(date.getFullYear()) === String(selected) : date.toISOString().slice(0, 7) === monthKey;
-  };
-  const isCurrentPeriod = period === "year" ? String(selected) === String(now.getFullYear()) : monthKey === now.toISOString().slice(0, 7);
+  const inPeriod = (value) => dexDateInPeriod(value, period, selected);
+  const isCurrentPeriod = period === "year" ? String(selected) === String(now.getFullYear()) : monthKey === dexCurrentMonthKey();
   // Server summary figures are for the current month/all-time; only use the
   // registered_this_month shortcut when the selected period IS the current month.
   const registeredThisMonth = Number((period === "month" && isCurrentPeriod ? packageSummary.registered_this_month : undefined) ?? packages.filter((pkg) => inPeriod(pkg.registered_at || pkg.imported_at || pkg.created_at)).length);
   const paidPackages = packages.filter(paid);
   const monthPaidPackages = paidPackages.filter((pkg) => inPeriod(pkg.paid_at || pkg.cleared_at || pkg.collected_at || pkg.registered_at || pkg.created_at));
-  const paidCount = Number(packageSummary.paid ?? paidPackages.length);
-  const pendingCount = Number(packageSummary.pending_payment_count ?? packageSummary.unpaid ?? packages.filter((pkg) => !paid(pkg)).length);
   const thisMonthPaidCount = Number((period === "month" && isCurrentPeriod ? packageSummary.paid_this_month : undefined) ?? monthPaidPackages.length);
+  const paidCount = thisMonthPaidCount;
+  const periodPackages = packages.filter((pkg) => inPeriod(pkg.registered_at || pkg.imported_at || pkg.created_at));
+  const pendingPackages = periodPackages.filter((pkg) => !paid(pkg));
+  const pendingCount = pendingPackages.length;
   const totalRevenue = Number(revenueSummary.total ?? summary.gross_income?.total ?? paidPackages.reduce((sum, pkg) => sum + amount(pkg), 0));
   const monthRevenue = Number((period === "month" && isCurrentPeriod ? revenueSummary.this_month : undefined) ?? monthPaidPackages.reduce((sum, pkg) => sum + amount(pkg), 0));
-  const pendingValue = Number(packageSummary.outstanding_value ?? packages.filter((pkg) => !paid(pkg)).reduce((sum, pkg) => {
+  const pendingValue = pendingPackages.reduce((sum, pkg) => {
     const balance = typeof paymentBalance === "function" ? paymentBalance(pkg) : null;
     return sum + Math.max(0, Number(balance ?? amount(pkg)));
-  }, 0));
+  }, 0);
   const max = Math.max(1, registeredThisMonth, pendingCount, paidCount);
   const flow = [[`${periodLabel} registered`, registeredThisMonth], ["still unpaid / part paid", pendingCount], ["paid / cleared / released", paidCount]];
-  const latest = [...packages].sort((a, b) => new Date(b.registered_at || b.imported_at || b.created_at || 0).valueOf() - new Date(a.registered_at || a.imported_at || a.created_at || 0).valueOf()).slice(0, 6);
+  const latest = [...periodPackages].sort((a, b) => new Date(b.registered_at || b.imported_at || b.created_at || 0).valueOf() - new Date(a.registered_at || a.imported_at || a.created_at || 0).valueOf()).slice(0, 6);
   const latestView = dexPaginatedPackagesTableSnapshot(latest, "Latest packages").replace(
     /onclick="editPackageLocation\('([^']*)'\)"/g,
     'data-edit-package-location="$1"',
   );
-  return `<section class="role-banner compact"><div><span>DEX ADMIN · ${esc(periodLabel.toUpperCase())}</span><h2>Operations snapshot</h2><p>Live package, payment and revenue figures from the shared backend. Paid/cleared packages count as released for these metrics; physical handover stays a separate action on each package.</p></div></section><section class="commission-filter-bar">${commissionPeriodControls("dashboard", period, selected)}</section><section class="metrics">${metric(`${period === "year" ? "This year" : "This month"}: packages`, registeredThisMonth, period === "year" ? `Registered in ${selected}` : `Registered in ${periodLabel}`, "blue")}${metric(`${period === "year" ? "This year" : "This month"}: cleared`, thisMonthPaidCount, `${money(monthRevenue)} recognised revenue`, "green")}${metric("Pending payments", pendingCount, `${money(pendingValue)} outstanding balance`, "red")}${metric("Total company revenue", money(totalRevenue), "Paid package value", "amber")}</section><section class="grid two"><article class="panel"><div class="panel-head"><div><h2>Package flow</h2><p>Current package status from the backend.</p></div></div><div class="flow">${flow.map(([label, count]) => `<div><b>${count}</b><span>${label}</span><i style="width:${Math.max(8, Number(count) / max * 100)}%"></i></div>`).join("")}</div></article><article class="panel treasury"><div class="panel-head"><div><h2>Money flow</h2><p>Paid package value is revenue; remaining balances are pending.</p></div></div><div class="treasury-grid"><div><small>${period === "year" ? "This-year revenue" : "This-month revenue"}</small><b>${money(monthRevenue)}</b></div><div><small>Total revenue</small><b>${money(totalRevenue)}</b></div><div><small>Pending value</small><b>${money(pendingValue)}</b></div><div><small>Paid / cleared packages</small><b>${paidCount}</b></div></div></article></section>${latestView}`;
+  return `<section class="role-banner compact"><div><span>DEX ADMIN · ${esc(periodLabel.toUpperCase())}</span><h2>Operations snapshot</h2><p>Live package, payment and revenue figures from the shared backend. Paid/cleared packages count as released for these metrics; physical handover stays a separate action on each package.</p></div></section><section class="commission-filter-bar">${commissionPeriodControls("dashboard", period, selected)}</section><section class="metrics">${metric(`${periodLabel} packages`, registeredThisMonth, `Registered in ${periodLabel}`, "blue")}${metric(`${periodLabel} cleared`, thisMonthPaidCount, `${money(monthRevenue)} recognised revenue`, "green")}${metric("Pending payments", pendingCount, `${money(pendingValue)} outstanding · ${periodLabel}`, "red")}${metric("Total company revenue", money(totalRevenue), "Paid package value", "amber")}</section><section class="grid two"><article class="panel"><div class="panel-head"><div><h2>Package flow</h2><p>Current package status from the backend.</p></div></div><div class="flow">${flow.map(([label, count]) => `<div><b>${count}</b><span>${label}</span><i style="width:${Math.max(8, Number(count) / max * 100)}%"></i></div>`).join("")}</div></article><article class="panel treasury"><div class="panel-head"><div><h2>Money flow</h2><p>Paid package value is revenue; remaining balances are pending.</p></div></div><div class="treasury-grid"><div><small>${periodLabel} revenue</small><b>${money(monthRevenue)}</b></div><div><small>Total revenue</small><b>${money(totalRevenue)}</b></div><div><small>Pending value</small><b>${money(pendingValue)}</b></div><div><small>Paid / cleared · ${periodLabel}</small><b>${paidCount}</b></div></div></article></section>${latestView}`;
 }
 dashboardCommissionOverview = function () {
   if (String(state.role || "").toLowerCase() === "admin") return dexAdminOperationsOverview();
@@ -2555,26 +2625,36 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
         // always implying "this month". Paid/cleared/released are counted from
         // live rows (payment_status/status/dates), not tile text alone.
         const period = state.dashboardPeriod === 'year' ? 'year' : 'month';
-        const now = new Date();
-        const selected = period === 'year' ? String(state.dashboardYear || now.getFullYear()) : String(state.dashboardMonth || now.toISOString().slice(0, 7));
-        const periodLabel = period === 'year' ? selected : new Date(`${selected}-01T00:00:00`).toLocaleDateString('en-KE', { month: 'long', year: 'numeric' });
-        const inPeriod = (v) => { if (!v) return false; const d = new Date(v); if (Number.isNaN(d.valueOf())) return false; return period === 'year' ? String(d.getFullYear()) === String(selected) : d.toISOString().slice(0, 7) === selected; };
+        const selected = period === 'year' ? dexYearSelection(state.dashboardYear) : dexMonthSelection(state.dashboardMonth);
+        const periodLabel = dexPeriodLabel(period, selected);
+        const inPeriod = (v) => dexDateInPeriod(v, period, selected);
         const isPaidCleared = x => packagePaymentStatus(x) === 'paid' || packageIsReleased(x) || /^(paid|cleared|collected|released)$/i.test(x.status || '') || Boolean(x.cleared_at);
         const periodRows = all.filter(x => inPeriod(x.registered_at || x.imported_at || x.created_at) || inPeriod(x.paid_at || x.cleared_at || x.collected_at));
         const cleared = periodRows.filter(isPaidCleared).length;
-        const unpaid = all.filter(x => !isPaidCleared(x)).length;
+        const unpaid = periodRows.filter(x => !isPaidCleared(x)).length;
         const total = periodRows.length;
         const due = (tile(/pending/i)?.querySelector('small')?.textContent || '').replace(/ outstanding.*$/, '');
         const share = cleared + unpaid ? Math.round(cleared / (cleared + unpaid) * 100) : 0;
-        const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-        const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return d; });
-        const counts = days.map(d => all.filter(x => { const t = new Date(x.registered_at || x.created_at || x.imported_at); return dayKey(t) === dayKey(d); }).length);
+        const regDate = x => new Date(x.registered_at || x.created_at || x.imported_at);
+        let days, counts, dayLabel;
+        if (period === 'year') {
+            const y = Number(selected);
+            days = Array.from({ length: 12 }, (_, i) => new Date(y, i, 1));
+            counts = days.map(d => all.filter(x => { const t = regDate(x); return !Number.isNaN(t.valueOf()) && t.getFullYear() === y && t.getMonth() === d.getMonth(); }).length);
+            dayLabel = d => d.toLocaleDateString('en-KE', { month: 'short' });
+        } else {
+            const [y, m] = selected.split('-').map(Number);
+            const lastDay = new Date(y, m, 0).getDate();
+            days = Array.from({ length: lastDay }, (_, i) => new Date(y, m - 1, i + 1));
+            counts = days.map(d => all.filter(x => { const t = regDate(x); return !Number.isNaN(t.valueOf()) && t.getFullYear() === y && t.getMonth() === m - 1 && t.getDate() === d.getDate(); }).length);
+            dayLabel = d => String(d.getDate());
+        }
         const max = Math.max(1, ...counts);
-        const bars = days.map((d, i) => `<div title="${counts[i]} on ${d.toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })}"><b>${counts[i] || ''}</b><i style="height:${counts[i] ? Math.max(8, counts[i] / max * 100) : 3}%"></i><small>${d.getDate()}</small></div>`).join('');
-        const latest = all.slice(0, 4).map(x => {
+        const bars = days.map((d, i) => `<div title="${counts[i]} on ${d.toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })}"><b>${counts[i] || ''}</b><i style="height:${counts[i] ? Math.max(8, counts[i] / max * 100) : 3}%"></i><small>${dayLabel(d)}</small></div>`).join('');
+        const latest = [...periodRows].sort((a, b) => new Date(b.registered_at || b.imported_at || b.created_at || 0).valueOf() - new Date(a.registered_at || a.imported_at || a.created_at || 0).valueOf()).slice(0, 4).map(x => {
             const name = String(x.consignee || x.consignee_name || 'Customer'), st = String(x.status || 'registered').toLowerCase();
             return `<li><em>${esc(name.slice(0, 1).toUpperCase())}</em><div><b>${esc(name)}</b><small>${esc(x.tracking_number || x.id)}</small></div><span class="badge ${esc(st.replace(/_/g, '-'))}">${esc(st.replace(/_/g, ' '))}</span></li>`;
-        }).join('') || '<li>No packages yet</li>';
+        }).join('') || '<li>No packages in this period</li>';
         const view = document.createElement('div');
         view.className = 'ov';
         view.innerHTML = `
@@ -2586,10 +2666,10 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
           <article class="ov-card ov-chart"><header><h2>New packages</h2><small>${total} in ${esc(periodLabel)}</small></header><div class="ov-bars">${bars}</div></article>
           <article class="ov-card ov-latest"><header><h2>Latest</h2><button class="text-btn" data-to="shipments">View all →</button></header><ul>${latest}</ul></article>`;
         view.querySelectorAll('[data-to]').forEach(b => { b.onclick = () => { if (b.hasAttribute('data-pay')) payOpen = true; state.page = b.dataset.to; render(); }; });
-        // Month/year controls for the admin breakdown (same state keys the
-        // commission controls use). Changing them re-renders the underlying
+        // Compact Year -> Month filter for the admin breakdown (same state keys
+        // the commission controls use). Applying it re-renders the underlying
         // operations overview, then this layout rebuilds with the new period.
-        const controls = el('div', 'commission-filter-bar ov-period-controls');
+        const controls = el('div', 'ov-period-controls');
         controls.innerHTML = commissionPeriodControls('dashboard', period, selected);
         view.prepend(controls);
         content.replaceChildren(view);
@@ -2841,19 +2921,23 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
         const metrics = [...content.querySelectorAll('.metrics .metric')];
         const value = re => metrics.find(m => re.test(m.querySelector('span')?.textContent || ''))?.querySelector('strong')?.textContent || '—';
         const all = state.data.packages || [];
-        const paid = all.filter(x => /^(paid|cleared|released|collected)$/i.test(x.status || '')).length;
-        const share = all.length ? Math.round(paid / all.length * 100) : 0;
+        const period = state.dashboardPeriod === 'year' ? 'year' : 'month';
+        const selected = period === 'year' ? dexYearSelection(state.dashboardYear) : dexMonthSelection(state.dashboardMonth);
+        const periodLabel = dexPeriodLabel(period, selected);
+        const periodPackages = all.filter(x => dexDateInPeriod(x.registered_at || x.imported_at || x.created_at, period, selected));
+        const paid = periodPackages.filter(x => /^(paid|cleared|released|collected)$/i.test(x.status || '')).length;
+        const share = periodPackages.length ? Math.round(paid / periodPackages.length * 100) : 0;
         const pages = navItems(state.role).filter(([id]) => id !== 'overview' && id !== 'announcements');
-        const latest = all.slice(0, 4).map(x => {
+        const latest = [...periodPackages].sort((a, b) => new Date(b.registered_at || b.imported_at || b.created_at || 0).valueOf() - new Date(a.registered_at || a.imported_at || a.created_at || 0).valueOf()).slice(0, 4).map(x => {
             const name = String(x.consignee || x.consignee_name || 'Customer'), st = String(x.status || 'registered').toLowerCase();
             return `<li><em>${esc(name.slice(0, 1).toUpperCase())}</em><div><b>${esc(name)}</b><small>${esc(x.tracking_number || x.id)}</small></div><span class="badge ${esc(st.replace(/_/g, '-'))}">${esc(st.replace(/_/g, ' '))}</span></li>`;
-        }).join('') || '<li>No packages yet</li>';
+        }).join('') || '<li>No packages in this period</li>';
         const view = el('div', 'ov ov-staff');
         view.innerHTML = `
           <article class="ov-card ov-hero"><small>My commission</small><strong>${esc(value(/commission/i))}</strong>
             <div class="ov-actions">${pages.slice(0, 2).map(([id, label]) => `<button data-to="${esc(id)}">${esc(label)}</button>`).join('')}</div></article>
           <article class="ov-card ov-ring"><svg viewBox="0 0 36 36" role="img" aria-label="${share}% paid"><circle cx="18" cy="18" r="15.9"/><circle class="v" cx="18" cy="18" r="15.9" stroke-dasharray="${share} 100" transform="rotate(-90 18 18)"/><text x="18" y="20.5">${share}%</text></svg>
-            <dl><dt>Paid</dt><dd>${paid}</dd><dt class="due">Not yet paid</dt><dd>${all.length - paid}</dd></dl></article>
+            <dl><dt>Paid · ${esc(periodLabel)}</dt><dd>${paid}</dd><dt class="due">Not yet paid</dt><dd>${periodPackages.length - paid}</dd></dl></article>
           <article class="ov-card ov-due"><small>Total sold</small><strong>${esc(value(/sold/i))}</strong><span>${esc(value(/customers/i))} customers</span></article>
           <article class="ov-card ov-latest ov-wide"><header><h2>Latest packages</h2></header><ul>${latest}</ul></article>`;
         view.querySelectorAll('[data-to]').forEach(b => { b.onclick = () => { state.page = b.dataset.to; render(); }; });

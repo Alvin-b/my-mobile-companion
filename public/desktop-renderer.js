@@ -106,7 +106,8 @@ catch (e) {
     toast(`Action failed: ${e.message}`, 'error');
 } }
 async function sendBroadcast(e) { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); try {
-    await request('rest/v1/broadcast_messages', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ ...f, sender: state.profile.name }) });
+    const now = new Date().toISOString(), suffix = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`).replace(/-/g, '').slice(0, 12), id = `BC-${Date.now()}-${suffix}`;
+    await request('rest/v1/broadcast_messages', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ id, message: String(f.message || '').trim(), target: String(f.target || 'all'), sender: state.profile?.full_name || state.profile?.name || state.session?.user?.email || 'Admin', timestamp: now, created_at: now }) });
     toast('Announcement sent.');
     e.target.reset();
     await refreshData();
@@ -3220,34 +3221,47 @@ function dexAdminOperationsOverview() {
     const packageSummary = summary.packages || {};
     const revenueSummary = summary.revenue || {};
     const now = new Date();
-    const monthKey = now.toISOString().slice(0, 7);
+    // Month/year selection (roadmap): defaults to the current month, persisted
+    // on state so re-renders keep the chosen period. Totals in the header tiles
+    // stay all-time; the period tiles/flow below reflect the selected month.
+    const period = state.dashboardPeriod === "year" ? "year" : "month";
+    const selected = period === "year"
+        ? String(state.dashboardYear || now.getFullYear())
+        : String(state.dashboardMonth || now.toISOString().slice(0, 7));
+    const monthKey = selected;
+    const periodLabel = period === "year" ? selected : new Date(`${selected}-01T00:00:00`).toLocaleDateString("en-KE", { month: "long", year: "numeric" });
     const amount = (pkg) => typeof packageValue === "function" ? Number(packageValue(pkg) || 0) : Number(pkg?.cost ?? pkg?.total_price_kes ?? 0);
     const paid = (pkg) => typeof packagePaymentStatus === "function"
         ? packagePaymentStatus(pkg) === "paid" || (typeof packageIsReleased === "function" && packageIsReleased(pkg))
         : ["paid", "cleared", "collected", "released"].includes(String(pkg?.payment_status || pkg?.status || "").toLowerCase());
-    const inMonth = (value) => {
+    const inPeriod = (value) => {
         if (!value)
             return false;
         const date = new Date(value);
-        return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 7) === monthKey;
+        if (Number.isNaN(date.valueOf()))
+            return false;
+        return period === "year" ? String(date.getFullYear()) === String(selected) : date.toISOString().slice(0, 7) === monthKey;
     };
-    const registeredThisMonth = Number(packageSummary.registered_this_month ?? packages.filter((pkg) => inMonth(pkg.registered_at || pkg.imported_at || pkg.created_at)).length);
+    const isCurrentPeriod = period === "year" ? String(selected) === String(now.getFullYear()) : monthKey === now.toISOString().slice(0, 7);
+    // Server summary figures are for the current month/all-time; only use the
+    // registered_this_month shortcut when the selected period IS the current month.
+    const registeredThisMonth = Number((period === "month" && isCurrentPeriod ? packageSummary.registered_this_month : undefined) ?? packages.filter((pkg) => inPeriod(pkg.registered_at || pkg.imported_at || pkg.created_at)).length);
     const paidPackages = packages.filter(paid);
-    const monthPaidPackages = paidPackages.filter((pkg) => inMonth(pkg.paid_at || pkg.cleared_at || pkg.collected_at || pkg.registered_at || pkg.created_at));
+    const monthPaidPackages = paidPackages.filter((pkg) => inPeriod(pkg.paid_at || pkg.cleared_at || pkg.collected_at || pkg.registered_at || pkg.created_at));
     const paidCount = Number(packageSummary.paid ?? paidPackages.length);
     const pendingCount = Number(packageSummary.pending_payment_count ?? packageSummary.unpaid ?? packages.filter((pkg) => !paid(pkg)).length);
-    const thisMonthPaidCount = Number(packageSummary.paid_this_month ?? monthPaidPackages.length);
+    const thisMonthPaidCount = Number((period === "month" && isCurrentPeriod ? packageSummary.paid_this_month : undefined) ?? monthPaidPackages.length);
     const totalRevenue = Number(revenueSummary.total ?? summary.gross_income?.total ?? paidPackages.reduce((sum, pkg) => sum + amount(pkg), 0));
-    const monthRevenue = Number(revenueSummary.this_month ?? monthPaidPackages.reduce((sum, pkg) => sum + amount(pkg), 0));
+    const monthRevenue = Number((period === "month" && isCurrentPeriod ? revenueSummary.this_month : undefined) ?? monthPaidPackages.reduce((sum, pkg) => sum + amount(pkg), 0));
     const pendingValue = Number(packageSummary.outstanding_value ?? packages.filter((pkg) => !paid(pkg)).reduce((sum, pkg) => {
         const balance = typeof paymentBalance === "function" ? paymentBalance(pkg) : null;
         return sum + Math.max(0, Number(balance ?? amount(pkg)));
     }, 0));
     const max = Math.max(1, registeredThisMonth, pendingCount, paidCount);
-    const flow = [["this month registered", registeredThisMonth], ["still unpaid / part paid", pendingCount], ["paid / released", paidCount]];
+    const flow = [[`${periodLabel} registered`, registeredThisMonth], ["still unpaid / part paid", pendingCount], ["paid / cleared / released", paidCount]];
     const latest = [...packages].sort((a, b) => new Date(b.registered_at || b.imported_at || b.created_at || 0).valueOf() - new Date(a.registered_at || a.imported_at || a.created_at || 0).valueOf()).slice(0, 6);
     const latestView = dexPaginatedPackagesTableSnapshot(latest, "Latest packages").replace(/onclick="editPackageLocation\('([^']*)'\)"/g, 'data-edit-package-location="$1"');
-    return `<section class="role-banner compact"><div><span>DEX ADMIN · ${esc(now.toLocaleString("en-KE", { month: "long", year: "numeric" }).toUpperCase())}</span><h2>Monthly operations snapshot</h2><p>Live package, payment and revenue figures from the shared backend.</p></div></section><section class="metrics">${metric("This month: packages", registeredThisMonth, "Registered this calendar month", "blue")}${metric("This month: cleared", thisMonthPaidCount, `${money(monthRevenue)} recognised revenue`, "green")}${metric("Pending payments", pendingCount, `${money(pendingValue)} outstanding balance`, "red")}${metric("Total company revenue", money(totalRevenue), "Paid package value", "amber")}</section><section class="grid two"><article class="panel"><div class="panel-head"><div><h2>Monthly package flow</h2><p>Current package status from the backend.</p></div></div><div class="flow">${flow.map(([label, count]) => `<div><b>${count}</b><span>${label}</span><i style="width:${Math.max(8, Number(count) / max * 100)}%"></i></div>`).join("")}</div></article><article class="panel treasury"><div class="panel-head"><div><h2>Monthly money flow</h2><p>Paid package value is revenue; remaining balances are pending.</p></div></div><div class="treasury-grid"><div><small>This-month revenue</small><b>${money(monthRevenue)}</b></div><div><small>Total revenue</small><b>${money(totalRevenue)}</b></div><div><small>Pending value</small><b>${money(pendingValue)}</b></div><div><small>Paid packages</small><b>${paidCount}</b></div></div></article></section>${latestView}`;
+    return `<section class="role-banner compact"><div><span>DEX ADMIN · ${esc(periodLabel.toUpperCase())}</span><h2>Operations snapshot</h2><p>Live package, payment and revenue figures from the shared backend. Paid/cleared packages count as released for these metrics; physical handover stays a separate action on each package.</p></div></section><section class="commission-filter-bar">${commissionPeriodControls("dashboard", period, selected)}</section><section class="metrics">${metric(`${period === "year" ? "This year" : "This month"}: packages`, registeredThisMonth, period === "year" ? `Registered in ${selected}` : `Registered in ${periodLabel}`, "blue")}${metric(`${period === "year" ? "This year" : "This month"}: cleared`, thisMonthPaidCount, `${money(monthRevenue)} recognised revenue`, "green")}${metric("Pending payments", pendingCount, `${money(pendingValue)} outstanding balance`, "red")}${metric("Total company revenue", money(totalRevenue), "Paid package value", "amber")}</section><section class="grid two"><article class="panel"><div class="panel-head"><div><h2>Package flow</h2><p>Current package status from the backend.</p></div></div><div class="flow">${flow.map(([label, count]) => `<div><b>${count}</b><span>${label}</span><i style="width:${Math.max(8, Number(count) / max * 100)}%"></i></div>`).join("")}</div></article><article class="panel treasury"><div class="panel-head"><div><h2>Money flow</h2><p>Paid package value is revenue; remaining balances are pending.</p></div></div><div class="treasury-grid"><div><small>${period === "year" ? "This-year revenue" : "This-month revenue"}</small><b>${money(monthRevenue)}</b></div><div><small>Total revenue</small><b>${money(totalRevenue)}</b></div><div><small>Pending value</small><b>${money(pendingValue)}</b></div><div><small>Paid / cleared packages</small><b>${paidCount}</b></div></div></article></section>${latestView}`;
 }
 dashboardCommissionOverview = function () {
     if (String(state.role || "").toLowerCase() === "admin")
@@ -3419,7 +3433,23 @@ function dexRefreshBridge() {
         if (!tile(/revenue/i))
             return;
         const all = state.data.packages || [];
-        const total = Number(value(/packages$/i)) || 0, cleared = Number(value(/cleared/i)) || 0, unpaid = Number(value(/pending/i)) || 0;
+        // Roadmap: month/year selection + paid/cleared count as released.
+        // The underlying dexAdminOperationsOverview() renders the tiles with the
+        // selected period; this layout must honour the same state instead of
+        // always implying "this month". Paid/cleared/released are counted from
+        // live rows (payment_status/status/dates), not tile text alone.
+        const period = state.dashboardPeriod === 'year' ? 'year' : 'month';
+        const now = new Date();
+        const selected = period === 'year' ? String(state.dashboardYear || now.getFullYear()) : String(state.dashboardMonth || now.toISOString().slice(0, 7));
+        const periodLabel = period === 'year' ? selected : new Date(`${selected}-01T00:00:00`).toLocaleDateString('en-KE', { month: 'long', year: 'numeric' });
+        const inPeriod = (v) => { if (!v)
+            return false; const d = new Date(v); if (Number.isNaN(d.valueOf()))
+            return false; return period === 'year' ? String(d.getFullYear()) === String(selected) : d.toISOString().slice(0, 7) === selected; };
+        const isPaidCleared = x => packagePaymentStatus(x) === 'paid' || packageIsReleased(x) || /^(paid|cleared|collected|released)$/i.test(x.status || '') || Boolean(x.cleared_at);
+        const periodRows = all.filter(x => inPeriod(x.registered_at || x.imported_at || x.created_at) || inPeriod(x.paid_at || x.cleared_at || x.collected_at));
+        const cleared = periodRows.filter(isPaidCleared).length;
+        const unpaid = all.filter(x => !isPaidCleared(x)).length;
+        const total = periodRows.length;
         const due = (tile(/pending/i)?.querySelector('small')?.textContent || '').replace(/ outstanding.*$/, '');
         const share = cleared + unpaid ? Math.round(cleared / (cleared + unpaid) * 100) : 0;
         const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -3437,12 +3467,18 @@ function dexRefreshBridge() {
           <article class="ov-card ov-hero"><small>Total revenue</small><strong>${esc(value(/revenue/i))}</strong>
             <div class="ov-actions"><button data-to="payments" data-pay>+ Add payment</button><button data-to="manifests">Import manifest</button></div></article>
           <article class="ov-card ov-ring"><svg viewBox="0 0 36 36" role="img" aria-label="${share}% cleared"><circle cx="18" cy="18" r="15.9"/><circle class="v" cx="18" cy="18" r="15.9" stroke-dasharray="${share} 100" transform="rotate(-90 18 18)"/><text x="18" y="20.5">${share}%</text></svg>
-            <dl><dt>Cleared</dt><dd>${cleared}</dd><dt class="due">Unpaid</dt><dd>${unpaid}</dd></dl></article>
+            <dl><dt>Cleared / paid (${esc(periodLabel)})</dt><dd>${cleared}</dd><dt class="due">Unpaid</dt><dd>${unpaid}</dd></dl></article>
           <button class="ov-card ov-due" data-to="shipments"><small>Money to collect</small><strong>${esc(due || '—')}</strong><span>Follow up →</span></button>
-          <article class="ov-card ov-chart"><header><h2>New packages</h2><small>${total} this month</small></header><div class="ov-bars">${bars}</div></article>
+          <article class="ov-card ov-chart"><header><h2>New packages</h2><small>${total} in ${esc(periodLabel)}</small></header><div class="ov-bars">${bars}</div></article>
           <article class="ov-card ov-latest"><header><h2>Latest</h2><button class="text-btn" data-to="shipments">View all →</button></header><ul>${latest}</ul></article>`;
         view.querySelectorAll('[data-to]').forEach(b => { b.onclick = () => { if (b.hasAttribute('data-pay'))
             payOpen = true; state.page = b.dataset.to; render(); }; });
+        // Month/year controls for the admin breakdown (same state keys the
+        // commission controls use). Changing them re-renders the underlying
+        // operations overview, then this layout rebuilds with the new period.
+        const controls = el('div', 'commission-filter-bar ov-period-controls');
+        controls.innerHTML = commissionPeriodControls('dashboard', period, selected);
+        view.prepend(controls);
         content.replaceChildren(view);
     }
     // Explicit access (ported from DEXConsoledemo): an admin assigns exactly
@@ -3511,7 +3547,12 @@ function dexRefreshBridge() {
         return view ? view() : roleView();
     };
     // Overstayed packages and client reminders share one layout.
-    const gone = x => packageIsReleased(x) || /^(collected|released)$/i.test(x.status || '');
+    // Roadmap: paid/cleared packages count as released for dashboard metrics
+    // and are excluded from Overstayed. This does NOT change physical handover:
+    // packageIsReleased/releaseCargo and the Release buttons are untouched, so a
+    // paid-but-not-collected package can still be released from Packages.
+    const countsAsReleased = x => packagePaymentStatus(x) === 'paid' || packageIsReleased(x) || /^(paid|cleared|collected|released)$/i.test(x.status || '') || Boolean(x.cleared_at);
+    const gone = countsAsReleased;
     // Days waiting must be measured from when the package was registered/imported
     // in the live cargo_packages data — NOT from cleared_at. Using cleared_at made
     // a package that arrived weeks ago look newly arrived (often 0 days), which

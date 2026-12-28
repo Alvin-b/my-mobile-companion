@@ -2431,9 +2431,8 @@ function dexAdminOperationsOverview() {
   const revenueSummary = summary.revenue || {};
   const now = new Date();
   // Compact Year -> Month filter (funnel icon): defaults to the current month,
-  // persisted on state so re-renders keep the chosen period. The period tiles
-  // and flow below reflect the selection; only the explicitly labelled
-  // company total stays all-time.
+  // persisted on state so re-renders keep the chosen period. Revenue collected,
+  // paid/cleared and unpaid totals below all reflect the selected period.
   const period = state.dashboardPeriod === "year" ? "year" : "month";
   const selected = period === "year" ? dexYearSelection(state.dashboardYear) : dexMonthSelection(state.dashboardMonth);
   const monthKey = selected;
@@ -2442,20 +2441,34 @@ function dexAdminOperationsOverview() {
   const paid = (pkg) => typeof packagePaymentStatus === "function"
     ? packagePaymentStatus(pkg) === "paid" || (typeof packageIsReleased === "function" && packageIsReleased(pkg))
     : ["paid", "cleared", "collected", "released"].includes(String(pkg?.payment_status || pkg?.status || "").toLowerCase());
+  // A package whose linked payment allocations cover its full value counts as
+  // paid even if its stored status has not caught up yet.
+  const fullyLinkedPaid = (pkg) => {
+    if (paid(pkg)) return true;
+    if (typeof paymentBalance !== "function") return false;
+    const cost = amount(pkg);
+    if (!(cost > 0)) return false;
+    const balance = paymentBalance(pkg);
+    return balance !== null && balance <= 0;
+  };
   const inPeriod = (value) => dexDateInPeriod(value, period, selected);
   const isCurrentPeriod = period === "year" ? String(selected) === String(now.getFullYear()) : monthKey === dexCurrentMonthKey();
   // Server summary figures are for the current month/all-time; only use the
   // registered_this_month shortcut when the selected period IS the current month.
   const registeredThisMonth = Number((period === "month" && isCurrentPeriod ? packageSummary.registered_this_month : undefined) ?? packages.filter((pkg) => inPeriod(pkg.registered_at || pkg.imported_at || pkg.created_at)).length);
-  const paidPackages = packages.filter(paid);
+  const paidPackages = packages.filter(fullyLinkedPaid);
   const monthPaidPackages = paidPackages.filter((pkg) => inPeriod(pkg.paid_at || pkg.cleared_at || pkg.collected_at || pkg.registered_at || pkg.created_at));
-  const thisMonthPaidCount = Number((period === "month" && isCurrentPeriod ? packageSummary.paid_this_month : undefined) ?? monthPaidPackages.length);
-  const paidCount = thisMonthPaidCount;
   const periodPackages = packages.filter((pkg) => inPeriod(pkg.registered_at || pkg.imported_at || pkg.created_at));
-  const pendingPackages = periodPackages.filter((pkg) => !paid(pkg));
+  const periodPaidPackages = periodPackages.filter(fullyLinkedPaid);
+  const thisMonthPaidCount = periodPaidPackages.length;
+  const paidCount = thisMonthPaidCount;
+  const pendingPackages = periodPackages.filter((pkg) => !fullyLinkedPaid(pkg));
   const pendingCount = pendingPackages.length;
-  const totalRevenue = Number(revenueSummary.total ?? summary.gross_income?.total ?? paidPackages.reduce((sum, pkg) => sum + amount(pkg), 0));
+  // Money collected in the selected period: value of the packages paid /
+  // cleared / released in that period (linked payments included). The server
+  // this-month shortcut is only used for the current month, as before.
   const monthRevenue = Number((period === "month" && isCurrentPeriod ? revenueSummary.this_month : undefined) ?? monthPaidPackages.reduce((sum, pkg) => sum + amount(pkg), 0));
+  const totalRevenue = monthRevenue;
   const pendingValue = pendingPackages.reduce((sum, pkg) => {
     const balance = typeof paymentBalance === "function" ? paymentBalance(pkg) : null;
     return sum + Math.max(0, Number(balance ?? amount(pkg)));
@@ -2467,7 +2480,7 @@ function dexAdminOperationsOverview() {
     /onclick="editPackageLocation\('([^']*)'\)"/g,
     'data-edit-package-location="$1"',
   );
-  return `<section class="role-banner compact"><div><span>DEX ADMIN · ${esc(periodLabel.toUpperCase())}</span><h2>Operations snapshot</h2><p>Live package, payment and revenue figures from the shared backend. Paid/cleared packages count as released for these metrics; physical handover stays a separate action on each package.</p></div></section><section class="commission-filter-bar">${commissionPeriodControls("dashboard", period, selected)}</section><section class="metrics">${metric(`${periodLabel} packages`, registeredThisMonth, `Registered in ${periodLabel}`, "blue")}${metric(`${periodLabel} cleared`, thisMonthPaidCount, `${money(monthRevenue)} recognised revenue`, "green")}${metric("Pending payments", pendingCount, `${money(pendingValue)} outstanding · ${periodLabel}`, "red")}${metric("Total company revenue", money(totalRevenue), "Paid package value", "amber")}</section><section class="grid two"><article class="panel"><div class="panel-head"><div><h2>Package flow</h2><p>Current package status from the backend.</p></div></div><div class="flow">${flow.map(([label, count]) => `<div><b>${count}</b><span>${label}</span><i style="width:${Math.max(8, Number(count) / max * 100)}%"></i></div>`).join("")}</div></article><article class="panel treasury"><div class="panel-head"><div><h2>Money flow</h2><p>Paid package value is revenue; remaining balances are pending.</p></div></div><div class="treasury-grid"><div><small>${periodLabel} revenue</small><b>${money(monthRevenue)}</b></div><div><small>Total revenue</small><b>${money(totalRevenue)}</b></div><div><small>Pending value</small><b>${money(pendingValue)}</b></div><div><small>Paid / cleared · ${periodLabel}</small><b>${paidCount}</b></div></div></article></section>${latestView}`;
+  return `<section class="role-banner compact"><div><span>DEX ADMIN · ${esc(periodLabel.toUpperCase())}</span><h2>Operations snapshot</h2><p>Live package, payment and revenue figures from the shared backend. Paid/cleared packages count as released for these metrics; physical handover stays a separate action on each package.</p></div></section><section class="commission-filter-bar">${commissionPeriodControls("dashboard", period, selected)}</section><section class="metrics">${metric(`${periodLabel} packages`, registeredThisMonth, `Registered in ${periodLabel}`, "blue")}${metric(`${periodLabel} cleared`, thisMonthPaidCount, `${money(monthRevenue)} recognised revenue`, "green")}${metric(`Unpaid packages · ${periodLabel}`, pendingCount, `${money(pendingValue)} outstanding`, "red")}${metric(`Revenue collected · ${periodLabel}`, money(totalRevenue), `${paidCount} paid / cleared packages`, "amber")}</section><section class="grid two"><article class="panel"><div class="panel-head"><div><h2>Package flow</h2><p>Current package status from the backend.</p></div></div><div class="flow">${flow.map(([label, count]) => `<div><b>${count}</b><span>${label}</span><i style="width:${Math.max(8, Number(count) / max * 100)}%"></i></div>`).join("")}</div></article><article class="panel treasury"><div class="panel-head"><div><h2>Money flow</h2><p>Paid package value is revenue; remaining balances are pending.</p></div></div><div class="treasury-grid"><div><small>${periodLabel} revenue</small><b>${money(monthRevenue)}</b></div><div><small>Revenue collected · ${periodLabel}</small><b>${money(totalRevenue)}</b></div><div><small>Unpaid packages · ${periodLabel}</small><b>${pendingCount} (${money(pendingValue)})</b></div><div><small>Paid / cleared · ${periodLabel}</small><b>${paidCount}</b></div></div></article></section>${latestView}`;
 }
 dashboardCommissionOverview = function () {
   if (String(state.role || "").toLowerCase() === "admin") return dexAdminOperationsOverview();
@@ -2628,12 +2641,20 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
         const selected = period === 'year' ? dexYearSelection(state.dashboardYear) : dexMonthSelection(state.dashboardMonth);
         const periodLabel = dexPeriodLabel(period, selected);
         const inPeriod = (v) => dexDateInPeriod(v, period, selected);
-        const isPaidCleared = x => packagePaymentStatus(x) === 'paid' || packageIsReleased(x) || /^(paid|cleared|collected|released)$/i.test(x.status || '') || Boolean(x.cleared_at);
+        const isPaidCleared = x => {
+            if (packagePaymentStatus(x) === 'paid' || packageIsReleased(x) || /^(paid|cleared|collected|released)$/i.test(x.status || '') || Boolean(x.cleared_at)) return true;
+            // Linked payment allocations covering the full package value = paid.
+            const cost = Number(packageValue(x) || 0);
+            if (!(cost > 0)) return false;
+            const balance = typeof paymentBalance === 'function' ? paymentBalance(x) : null;
+            return balance !== null && balance <= 0;
+        };
         const periodRows = all.filter(x => inPeriod(x.registered_at || x.imported_at || x.created_at) || inPeriod(x.paid_at || x.cleared_at || x.collected_at));
+        const periodCollected = periodRows.filter(x => isPaidCleared(x) && inPeriod(x.paid_at || x.cleared_at || x.collected_at || x.registered_at || x.imported_at || x.created_at)).reduce((sum, x) => sum + Number(packageValue(x) || 0), 0);
         const cleared = periodRows.filter(isPaidCleared).length;
         const unpaid = periodRows.filter(x => !isPaidCleared(x)).length;
         const total = periodRows.length;
-        const due = (tile(/pending/i)?.querySelector('small')?.textContent || '').replace(/ outstanding.*$/, '');
+        const due = (tile(/pending|unpaid/i)?.querySelector('small')?.textContent || '').replace(/ outstanding.*$/, '');
         const share = cleared + unpaid ? Math.round(cleared / (cleared + unpaid) * 100) : 0;
         const regDate = x => new Date(x.registered_at || x.created_at || x.imported_at);
         let days, counts, dayLabel;
@@ -2658,10 +2679,10 @@ function dexRefreshBridge(): DexRefreshBridge | undefined {
         const view = document.createElement('div');
         view.className = 'ov';
         view.innerHTML = `
-          <article class="ov-card ov-hero"><small>Total revenue</small><strong>${esc(value(/revenue/i))}</strong>
+          <article class="ov-card ov-hero"><small>Revenue collected · ${esc(periodLabel)}</small><strong>${esc(money(periodCollected))}</strong><span class="ov-hero-note">${cleared} paid / cleared package${cleared === 1 ? '' : 's'} · ${esc(periodLabel)}</span>
             <div class="ov-actions"><button data-to="payments" data-pay>+ Add payment</button><button data-to="manifests">Import manifest</button></div></article>
           <article class="ov-card ov-ring"><svg viewBox="0 0 36 36" role="img" aria-label="${share}% cleared"><circle cx="18" cy="18" r="15.9"/><circle class="v" cx="18" cy="18" r="15.9" stroke-dasharray="${share} 100" transform="rotate(-90 18 18)"/><text x="18" y="20.5">${share}%</text></svg>
-            <dl><dt>Cleared / paid (${esc(periodLabel)})</dt><dd>${cleared}</dd><dt class="due">Unpaid</dt><dd>${unpaid}</dd></dl></article>
+            <dl><dt>Cleared / paid (${esc(periodLabel)})</dt><dd>${cleared}</dd><dt class="due">Unpaid packages · ${esc(periodLabel)}</dt><dd>${unpaid}</dd></dl></article>
           <button class="ov-card ov-due" data-to="shipments"><small>Money to collect</small><strong>${esc(due || '—')}</strong><span>Follow up →</span></button>
           <article class="ov-card ov-chart"><header><h2>New packages</h2><small>${total} in ${esc(periodLabel)}</small></header><div class="ov-bars">${bars}</div></article>
           <article class="ov-card ov-latest"><header><h2>Latest</h2><button class="text-btn" data-to="shipments">View all →</button></header><ul>${latest}</ul></article>`;

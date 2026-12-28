@@ -887,6 +887,7 @@ td{padding-top:9px;padding-bottom:9px}
 .ov-hero{grid-column:span 5;background:linear-gradient(135deg,#4634b8,#241c6b);border:0}
 .ov-hero small{color:#d7d2ff}
 .ov-hero>strong{font-size:40px}
+.ov-hero-note{display:block;color:#d7d2ff;font-size:13px;font-weight:600}
 .ov-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .ov-actions button{padding:9px 14px;border-radius:99px;border:1px solid #ffffff55;background:transparent;color:#fff;font-weight:600;font-size:13px}
 .ov-actions button:first-child{background:var(--orange);border-color:var(--orange);color:var(--orange-ink)}
